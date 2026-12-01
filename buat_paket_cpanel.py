@@ -109,8 +109,10 @@ def buat_paket_cpanel() -> None:
         f"'prospects' => ["
         f"['path' => '{proy_slash}/list_prospect September.xlsx', 'name' => 'list_prospect September.xlsx'], "
         f"['path' => '{proy_slash}/list_prospect Oktober.xlsx', 'name' => 'list_prospect Oktober.xlsx'], "
-        f"['path' => '{proy_slash}/list_prospect November.xlsx', 'name' => 'list_prospect November.xlsx']"
+        f"['path' => '{proy_slash}/list_prospect November.xlsx', 'name' => 'list_prospect November.xlsx'], "
+        f"['path' => '{proy_slash}/list_prospect Desember.xls', 'name' => 'list_prospect Desember.xls']"
         f"], "
+        f"'sync_bulan_dari_sheet' => true, "
         f"'bulan_lalu' => {bln_lalu_def}, 'bulan_ini' => {bln_ini_def}, 'tahun' => {tahun_def}, "
         f"'total_hari' => {tot_hari_def}, 'hari_berjalan' => {hari_def}, 'hari_harian' => {hari_def}, 'hari_wo' => {hari_def}, "
         f"'rasio_paid' => {rasio_def}, "
@@ -232,26 +234,24 @@ if (empty($_SESSION['csrf_token'])) {
     $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 }
 $csrfToken = $_SESSION['csrf_token'];
-// Bebaskan exclusive session file lock segera agar reload / multi-tab tidak pernah "loading terus"
-if ($_SERVER['REQUEST_METHOD'] !== 'POST' && !isset($_GET['logout'])) {
-    @session_write_close();
-}
 
 $uploadsDir = __DIR__ . '/uploads';
 if (!is_dir($uploadsDir)) {
     @mkdir($uploadsDir, 0755, true);
 }
 
-$dataFile            = __DIR__ . '/data_komisi.json';
-$defaultDataFile     = $uploadsDir . '/default_data_komisi.json';
-$targetActiveFile    = $uploadsDir . '/target_active.xlsx';
-$targetDefaultFile   = $uploadsDir . '/default_target.xlsx';
-$poolActiveFile      = $uploadsDir . '/prospect_pool.json.gz';
-$poolDefaultFile     = $uploadsDir . '/default_prospect_pool.json.gz';
-$superAdminStoreFile = $uploadsDir . '/superadmin_store.json';
-$rolesStoreFile      = $uploadsDir . '/roles_store.json';
-$rateLimitFile       = $uploadsDir . '/.waf_ratelimit.json';
-$auditLogFile        = $uploadsDir . '/security_audit.log';
+$dataFile               = __DIR__ . '/data_komisi.json';
+$defaultDataFile        = $uploadsDir . '/default_data_komisi.json';
+$targetActiveFile       = $uploadsDir . '/target_active.xlsx';
+$targetDefaultFile      = $uploadsDir . '/default_target.xlsx';
+$poolActiveFile         = $uploadsDir . '/prospect_pool.json.gz';
+$poolDefaultFile        = $uploadsDir . '/default_prospect_pool.json.gz';
+$superAdminStoreFile    = $uploadsDir . '/superadmin_store.json';
+$rolesStoreFile         = $uploadsDir . '/roles_store.json';
+$rateLimitFile          = $uploadsDir . '/.waf_ratelimit.json';
+$leaderLocksFile        = $uploadsDir . '/.leader_device_locks.json';
+$leaderDualReportsFile  = $uploadsDir . '/.leader_dual_login_reports.json';
+$auditLogFile           = $uploadsDir . '/security_audit.log';
 
 // Fallback Config Super Admin (PBKDF2 Hash — Tanpa Plaintext)
 $superAdminFallback = [
@@ -278,6 +278,284 @@ function get_superadmin_cfg(string $storeFile, array $fallback): array {
 
 function get_roles_cfg(string $storeFile): array {
     return load_json_safe($storeFile, []);
+}
+
+function client_real_ip(): string {
+    $candidates = [];
+    if (!empty($_SERVER['HTTP_CF_CONNECTING_IP'])) {
+        $candidates[] = (string)$_SERVER['HTTP_CF_CONNECTING_IP'];
+    }
+    if (!empty($_SERVER['HTTP_X_FORWARDED_FOR'])) {
+        foreach (explode(',', (string)$_SERVER['HTTP_X_FORWARDED_FOR']) as $part) {
+            $candidates[] = trim($part);
+        }
+    }
+    if (!empty($_SERVER['REMOTE_ADDR'])) {
+        $candidates[] = (string)$_SERVER['REMOTE_ADDR'];
+    }
+    foreach ($candidates as $ip) {
+        $ip = trim($ip);
+        if ($ip === '::1' || $ip === '0:0:0:0:0:0:0:1') return '127.0.0.1';
+        if (filter_var($ip, FILTER_VALIDATE_IP)) return $ip;
+    }
+    return '0.0.0.0';
+}
+
+function get_or_init_device_token(bool $setCookieIfMissing = true): string {
+    $cur = strtolower(trim((string)($_COOKIE['oxy_leader_dev'] ?? '')));
+    if (preg_match('/^[a-f0-9]{64}$/', $cur)) {
+        return $cur;
+    }
+    $tok = bin2hex(random_bytes(32));
+    if ($setCookieIfMissing && !headers_sent()) {
+        $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off') || (($_SERVER['SERVER_PORT'] ?? '') === '443');
+        setcookie('oxy_leader_dev', $tok, [
+            'expires'  => time() + 31536000,
+            'path'     => '/',
+            'secure'   => $isHttps,
+            'httponly' => true,
+            'samesite' => 'Lax',
+        ]);
+    }
+    $_COOKIE['oxy_leader_dev'] = $tok;
+    return $tok;
+}
+
+function check_and_bind_leader_device(
+    string $username,
+    string $leaderScope,
+    string $locksFile,
+    string $reportsFile,
+    string $auditLogFile,
+    string $devToken,
+    string $sessId,
+    bool $bindIfUnlocked = true
+): array {
+    $u = strtolower(trim($username));
+    if ($u === '') return [false, 'Username Leader tidak valid.'];
+    $ipNow = client_real_ip();
+    $devHash = hash('sha256', $devToken);
+    $uaHash = substr(hash('sha256', (string)($_SERVER['HTTP_USER_AGENT'] ?? '')), 0, 24);
+    $locks = load_json_safe($locksFile, []);
+    $now = date('Y-m-d H:i:s');
+
+    if (!isset($locks[$u]) || !is_array($locks[$u])) {
+        if (!$bindIfUnlocked) {
+            return [false, 'Kunci perangkat Leader tidak ditemukan atau telah direset Super Admin. Silakan login ulang.'];
+        }
+        $locks[$u] = [
+            'leader_scope'      => $leaderScope,
+            'locked_ip'         => $ipNow,
+            'device_token_hash' => $devHash,
+            'device_prefix'     => substr($devHash, 0, 8),
+            'ua_hash'           => $uaHash,
+            'active_session_id' => $sessId,
+            'active_logged_in'  => true,
+            'bound_at'          => $now,
+            'last_seen_at'      => $now,
+        ];
+        @file_put_contents($locksFile, json_encode($locks, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        waf_log_event($auditLogFile, 'LEADER-LOCK-BIND', $u, "Kunci 1 Device & IP aktif: IP={$ipNow} dev=" . substr($devHash, 0, 8));
+        return [true, ''];
+    }
+
+    $rec = $locks[$u];
+    $lockedIp  = (string)($rec['locked_ip'] ?? '');
+    $lockedDev = (string)($rec['device_token_hash'] ?? '');
+    $lockedUa  = (string)($rec['ua_hash'] ?? '');
+    $ipMatch   = ($lockedIp !== '' && hash_equals($lockedIp, $ipNow));
+    $devMatch  = ($lockedDev !== '' && hash_equals($lockedDev, $devHash));
+    $uaMatch   = ($lockedUa === '' || hash_equals($lockedUa, $uaHash));
+
+    $reasons = [];
+    if (!$ipMatch) $reasons[] = "IP berbeda (terkunci: {$lockedIp}, akses: {$ipNow})";
+    if (!$devMatch) $reasons[] = 'Perangkat/Browser berbeda (Dual-Login / > 1 Device dilarang)';
+    if ($devMatch && !$uaMatch) $reasons[] = 'Fingerprint browser berbeda';
+
+    if ($reasons) {
+        $reasonTxt = implode(' | ', $reasons);
+        $reports = load_json_safe($reportsFile, []);
+        array_unshift($reports, [
+            'time'           => $now,
+            'username'       => $u,
+            'leader_scope'   => $leaderScope,
+            'locked_ip'      => $lockedIp,
+            'attempt_ip'     => $ipNow,
+            'locked_device'  => substr($lockedDev, 0, 12),
+            'attempt_device' => substr($devHash, 0, 12),
+            'reason'         => $reasonTxt,
+            'status'         => 'WAJIB_LAPOR',
+        ]);
+        @file_put_contents($reportsFile, json_encode(array_slice($reports, 0, 200), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        waf_log_event($auditLogFile, 'DUAL-LOGIN-WAJIB-LAPOR', $u, "BLOKIR ({$leaderScope}): {$reasonTxt}");
+        return [
+            false,
+            "🚫 AKSES DITOLAK — KUNCI 1 PERANGKAT & IP AKTIF (TIDAK BISA DUAL LOGIN). "
+            . "Akun Leader '{$u}' sudah terkunci pada IP {$lockedIp} (Perangkat " . substr($lockedDev, 0, 8) . "...). "
+            . "Deteksi: {$reasonTxt}. Sesuai aturan keamanan (>1 perangkat/IP WAJIB LAPOR), pelanggaran ini telah dicatat ke Super Admin. "
+            . "Silakan melapor ke Super Admin untuk reset kunci perangkat.",
+        ];
+    }
+
+    $rec['last_seen_at'] = $now;
+    $rec['active_logged_in'] = true;
+    if ($sessId !== '') $rec['active_session_id'] = $sessId;
+    $locks[$u] = $rec;
+    @file_put_contents($locksFile, json_encode($locks, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+    return [true, ''];
+}
+
+function buat_id_unik_role_php(string $prefix, string $nama, array $usedIds): string {
+    $words = [];
+    foreach (preg_split('/\s+/', trim($nama)) ?: [] as $w) {
+        $cl = preg_replace('/[^a-z0-9]/', '', strtolower($w));
+        if ($cl !== '') $words[] = $cl;
+    }
+    if (!$words) $words = [$prefix === 'ldr_' ? 'leader' : 'agen'];
+    $cand = $prefix . implode('_', array_slice($words, 0, 2));
+    if (strlen($cand) < 8 && count($words) > 2) {
+        $cand = $prefix . implode('_', array_slice($words, 0, 3));
+    }
+    if (!in_array($cand, $usedIds, true)) return $cand;
+    $i = 2;
+    while (in_array($cand . '_' . $i, $usedIds, true)) $i++;
+    return $cand . '_' . $i;
+}
+
+function sync_roles_from_target_php(array $hasilBaru, string $rolesStoreFile, array &$rolesCfg, string $saKeyNow = ''): void {
+    $agRows = $hasilBaru['agent_rows'] ?? [];
+    if (!$rolesCfg || !$agRows) return;
+    $oldAgen = $rolesCfg['agen_accounts'] ?? [];
+    $oldByKey = [];
+    foreach ($oldAgen as $uid => $meta) {
+        $ak = strtoupper((string)($meta['agent_key'] ?? ''));
+        if ($ak !== '') $oldByKey[$ak] = [$uid, $meta];
+    }
+    $defAgHash = (string)($rolesCfg['agen_default_hash'] ?? '');
+    $defLdrHash = (string)($rolesCfg['leader_default_hash'] ?? '');
+    $usedIds = [];
+    $newAgen = [];
+    $targetLeaders = [];
+
+    foreach ($agRows as $ag) {
+        $ak = strtoupper(trim((string)($ag['agent_key'] ?? '')));
+        $nm = trim((string)($ag['name'] ?? ''));
+        $ldr = trim((string)($ag['leader'] ?? ''));
+        if ($ldr !== '' && strtoupper($ldr) !== 'VACANT') $targetLeaders[$ldr] = true;
+        if ($ak === '' || strpos($ak, 'VACANT') !== false || strtoupper($nm) === 'VACANT') continue;
+        if (isset($oldByKey[$ak])) {
+            list($uid, $prev) = $oldByKey[$ak];
+            if (in_array($uid, $usedIds, true)) $uid = buat_id_unik_role_php('agt_', $nm, $usedIds);
+            $hVal = (string)($prev['hash'] ?? $defAgHash);
+        } else {
+            $uid = buat_id_unik_role_php('agt_', $nm, $usedIds);
+            $hVal = $defAgHash;
+        }
+        $usedIds[] = $uid;
+        $newAgen[$uid] = ['name' => $nm, 'leader' => $ldr, 'agent_key' => $ak, 'hash' => $hVal];
+    }
+    $rolesCfg['agen_accounts'] = $newAgen;
+    if (!isset($rolesCfg['leaders']) || !is_array($rolesCfg['leaders'])) $rolesCfg['leaders'] = [];
+    $existingLdr = [];
+    foreach ($rolesCfg['leaders'] as $lu => $lm) {
+        $existingLdr[trim((string)($lm['leader'] ?? ''))] = $lu;
+    }
+    $usedLdrIds = array_keys($rolesCfg['leaders']);
+    foreach (array_keys($targetLeaders) as $ldrNm) {
+        if (!isset($existingLdr[$ldrNm]) && $defLdrHash !== '') {
+            $lid = buat_id_unik_role_php('ldr_', $ldrNm, $usedLdrIds);
+            $usedLdrIds[] = $lid;
+            $rolesCfg['leaders'][$lid] = ['leader' => $ldrNm, 'hash' => $defLdrHash];
+        }
+    }
+    if ($saKeyNow !== '' && !empty($rolesCfg['vault_enc']) && !empty($rolesCfg['vault_salt'])) {
+        $vDec = vault_decrypt_php((string)$rolesCfg['vault_enc'], $saKeyNow, (string)$rolesCfg['vault_salt']);
+        if (is_array($vDec)) {
+            $vDec['agen']['total'] = count($newAgen);
+            $agKeys = array_keys($newAgen);
+            sort($agKeys);
+            $vDec['agen']['sample_ids'] = array_slice($agKeys, 0, 10);
+            $vIdsMap = [];
+            foreach ($newAgen as $k => $v) $vIdsMap[$k] = $v['name'];
+            $vDec['agen']['ids'] = $vIdsMap;
+            foreach ($rolesCfg['leaders'] as $lu => $lm) $vDec['leaders']['ids'][$lu] = $lm['leader'];
+            $vDec['updated_at'] = date('Y-m-d H:i:s');
+            $vSalt = bin2hex(random_bytes(16));
+            $rolesCfg['vault_salt'] = $vSalt;
+            $rolesCfg['vault_enc']  = vault_encrypt_php($vDec, $saKeyNow, $vSalt);
+        }
+    }
+    @file_put_contents($rolesStoreFile, json_encode($rolesCfg, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+}
+
+function execute_server_data_sync(array $cfg): array {
+    $targetActive = $cfg['target_active'];
+    $targetName   = $cfg['target_name'];
+    $sheetIn      = trim((string)$cfg['sheet_in']);
+    $prevSheet    = trim((string)($cfg['prev_sheet'] ?? ''));
+    $prevBulan    = (int)($cfg['prev_bulan'] ?? 0);
+    $newTargetUp  = !empty($cfg['new_target_uploaded']);
+
+    $detTerbaru = deteksi_sheet_target_terbaru($targetActive);
+    if ($sheetIn === '' || strtoupper($sheetIn) === 'AUTO') {
+        if ($detTerbaru !== null) $sheetIn = $detTerbaru['sheet'];
+    } elseif ($newTargetUp && $detTerbaru !== null) {
+        $curMeta = parse_bulan_sheet_target($sheetIn);
+        $curYm = $curMeta ? ($curMeta['tahun'] * 100 + $curMeta['bulan']) : -1;
+        $detYm = ($detTerbaru['tahun'] * 100) + $detTerbaru['bulan'];
+        if (($sheetIn === $prevSheet && $detYm > $curYm) || $curMeta === null) {
+            $sheetIn = $detTerbaru['sheet'];
+        }
+    }
+
+    $metaSh = parse_bulan_sheet_target($sheetIn);
+    $bLalu  = (int)$cfg['bulan_lalu'];
+    $bIni   = (int)$cfg['bulan_ini'];
+    $thn    = (int)$cfg['tahun'];
+    $tHari  = (int)$cfg['total_hari'];
+    $hJalan = (int)$cfg['hari_berjalan'];
+    $hHar   = (int)$cfg['hari_harian'];
+    $hWo    = (int)$cfg['hari_wo'];
+    $switchedMonth = false;
+
+    if ($metaSh !== null && ($newTargetUp || $sheetIn !== $prevSheet || $bIni !== $metaSh['bulan'] || $thn !== $metaSh['tahun'])) {
+        $switchedMonth = ($metaSh['bulan'] !== $prevBulan && $prevBulan > 0) || ($newTargetUp && $sheetIn !== $prevSheet);
+        $bIni  = $metaSh['bulan'];
+        $thn   = $metaSh['tahun'];
+        $bLalu = $bIni === 1 ? 12 : ($bIni - 1);
+        $tHari = $metaSh['total_hari'];
+    }
+
+    if ($switchedMonth && !empty($cfg['auto_adjust_day_on_switch'])) {
+        $allProspectRows = $cfg['pool_awal'] ?? [];
+        foreach (($cfg['prospects'] ?? []) as $pfTmp) {
+            try {
+                $bTmp = baca_file_prospect($pfTmp['path'], $pfTmp['name']);
+                foreach ($bTmp['rows'] as $rTmp) $allProspectRows[] = $rTmp;
+            } catch (Throwable $eTmp) {}
+        }
+        $maxDayAktif = hari_terakhir_bulan_prospect($allProspectRows, $bIni, $thn) ?? 1;
+        $hJalan = $maxDayAktif;
+        $hHar   = $maxDayAktif;
+        $hWo    = $maxDayAktif;
+    }
+
+    return proses_data([
+        'target_path'        => $targetActive,
+        'target_name'        => $targetName,
+        'sheet'              => $sheetIn,
+        'prospect_rows_awal' => $cfg['pool_awal'] ?? [],
+        'prospects'          => $cfg['prospects'] ?? [],
+        'bulan_lalu'         => $bLalu,
+        'bulan_ini'          => $bIni,
+        'tahun'              => $thn,
+        'total_hari'         => $tHari,
+        'hari_berjalan'      => max(1, min($tHari, $hJalan)),
+        'hari_harian'        => max(1, min($tHari, $hHar)),
+        'hari_wo'            => max(1, min($tHari, $hWo)),
+        'rasio_paid'         => (float)$cfg['rasio_paid'],
+        'simpan_pool_path'   => $cfg['pool_active'],
+    ]);
 }
 
 function client_ip_hash(): string {
@@ -633,6 +911,20 @@ function build_tg_visual_payload(array $appData, string $scopeSend, bool $includ
                 $agOnly[] = $ar;
             }
         }
+        if (empty($agOnly) && !empty($wsSrc)) {
+            $agOnly = [[
+                'leader'                => $scopeSend,
+                'salesname'             => $onlyAgent,
+                'today_total'           => 0,
+                'today_sa'              => 0,
+                'today_on_installation' => 0,
+                'wo_besok'              => 0,
+                'besok_on_installation' => 0,
+                'besok_waiting_wo'      => 0,
+                'waiting_wo'            => 0,
+                'waiting_back_to_sales' => 0,
+            ]];
+        }
         return [
             'scope' => $scopeSend,
             'only_agent' => $onlyAgent,
@@ -741,18 +1033,22 @@ function build_tg_visual_payload(array $appData, string $scopeSend, bool $includ
         $woWaitSafe  = array_values(array_filter($wsSrc['waiting_wo_rows'] ?? [], $filtWoScopeTg));
         $woBesokSafe = array_values(array_filter($wsSrc['wo_besok_rows'] ?? [], $filtWoScopeTg));
         $woAgSafe    = array_values(array_filter($wsSrc['agent_summary'] ?? [], $filtWoScopeTg));
+        $btsItemsSafe = array_values(array_filter($wsSrc['back_to_sales_items'] ?? [], static function ($it) use ($scopeSend): bool {
+            return $scopeSend === 'Semua Leader' || ((string)($it['leader'] ?? '') === $scopeSend);
+        }));
         $woSafe = [
-            'today_label'       => (string)($wsSrc['today_label'] ?? ''),
-            'besok_label'       => (string)($wsSrc['besok_label'] ?? ''),
-            'wo_today_columns'  => array_values($wsSrc['wo_today_columns'] ?? []),
-            'wo_besok_columns'  => array_values($wsSrc['wo_besok_columns'] ?? []),
-            'waiting_wo_columns'=> array_values($wsSrc['waiting_wo_columns'] ?? ['Waiting WO']),
-            'leader_summary'    => $woLdrRows,
-            'wo_today_rows'     => $woTodaySafe,
-            'waiting_wo_rows'   => $woWaitSafe,
-            'wo_besok_rows'     => $woBesokSafe,
-            'agent_summary'     => $woAgSafe,
-            'include_cards'     => $includeWoCards,
+            'today_label'         => (string)($wsSrc['today_label'] ?? ''),
+            'besok_label'         => (string)($wsSrc['besok_label'] ?? ''),
+            'wo_today_columns'    => array_values($wsSrc['wo_today_columns'] ?? []),
+            'wo_besok_columns'    => array_values($wsSrc['wo_besok_columns'] ?? []),
+            'waiting_wo_columns'  => array_values($wsSrc['waiting_wo_columns'] ?? ['Waiting WO']),
+            'leader_summary'      => $woLdrRows,
+            'wo_today_rows'       => $woTodaySafe,
+            'waiting_wo_rows'     => $woWaitSafe,
+            'wo_besok_rows'       => $woBesokSafe,
+            'back_to_sales_items' => $btsItemsSafe,
+            'agent_summary'       => $woAgSafe,
+            'include_cards'       => $includeWoCards,
         ];
     }
 
@@ -780,8 +1076,8 @@ function rp($angka): string {
 }
 
 function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $poolDefaultFile, string $dataFile, string $targetActiveFile = '', string $targetDefaultFile = ''): void {
-    $needsRecalc = (int)($appData['calc_engine_version'] ?? 0) < 8;
-    $needsWoV2   = (int)($appData['wo_summary']['calc_version'] ?? 0) < 5;
+    $needsRecalc = (int)($appData['calc_engine_version'] ?? 0) < 9;
+    $needsWoV2   = (int)($appData['wo_summary']['calc_version'] ?? 0) < 6;
     if (empty($appData['params']) || (!$needsRecalc && !$needsWoV2)) {
         return;
     }
@@ -791,15 +1087,15 @@ function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $p
         $cleanMap  = deduplikasi_pool_rows($poolAuto);
         $cleanPool = array_values($cleanMap);
         $pAuto = $appData['params'];
-        $bLaluA = (int)($pAuto['bulan_lalu'] ?? 10);
-        $bIniA  = (int)($pAuto['bulan_ini'] ?? 11);
+        $bLaluA = (int)($pAuto['bulan_lalu'] ?? 11);
+        $bIniA  = (int)($pAuto['bulan_ini'] ?? 12);
         $thnA   = (int)($pAuto['tahun'] ?? 2026);
-        $tHariA = (int)($pAuto['total_hari'] ?? 30);
-        $hJlnA  = (int)($pAuto['hari_berjalan'] ?? ($appData['hari_berjalan'] ?? 24));
+        $tHariA = (int)($pAuto['total_hari'] ?? 31);
+        $hJlnA  = (int)($pAuto['hari_berjalan'] ?? ($appData['hari_berjalan'] ?? 1));
         $hHarA  = (int)($pAuto['hari_harian'] ?? ($appData['daily_prod_day'] ?? $hJlnA));
         $hWoA   = (int)($appData['wo_summary']['day'] ?? ($pAuto['hari_wo'] ?? $hHarA));
         $rasioA = (float)($pAuto['rasio_paid'] ?? 1.25);
-        $sheetA = (string)($pAuto['sheet'] ?? "NOVEMBER'26");
+        $sheetA = (string)($pAuto['sheet'] ?? "DESEMBER'26");
 
         $tAct = $targetActiveFile !== '' ? $targetActiveFile : (__DIR__ . '/uploads/target_active.xlsx');
         $tDef = $targetDefaultFile !== '' ? $targetDefaultFile : (__DIR__ . '/uploads/default_target.xlsx');
@@ -839,7 +1135,7 @@ function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $p
             }
             $appData['wo_summary'] = hitung_wo_laporan($cleanPool, $bIniA, $thnA, $hWoA);
             $appData['params']['hari_wo'] = $appData['wo_summary']['day'];
-            $appData['calc_engine_version'] = 8;
+            $appData['calc_engine_version'] = 9;
         }
         @file_put_contents($dataFile, json_encode($appData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX);
     } catch (Throwable $e) {
@@ -848,13 +1144,42 @@ function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $p
 }
 
 // Muat Konfigurasi Awal
-$saCfg    = get_superadmin_cfg($superAdminStoreFile, $superAdminFallback);
-$rolesCfg = get_roles_cfg($rolesStoreFile);
-$appData  = load_json_safe($dataFile, []);
+$saCfg             = get_superadmin_cfg($superAdminStoreFile, $superAdminFallback);
+$rolesCfg          = get_roles_cfg($rolesStoreFile);
+$appData           = load_json_safe($dataFile, []);
+$deviceTokenNow    = get_or_init_device_token(true);
+$leaderLocksMap    = load_json_safe($leaderLocksFile, []);
+$leaderDualReports = load_json_safe($leaderDualReportsFile, []);
 
 $loginError   = '';
 $actionStatus = '';
 $tgStatus     = '';
+
+// Guard Kunci 1 Perangkat & IP untuk Sesi Leader Aktif pada setiap request
+if (!empty($_SESSION['auth_user']) && ($_SESSION['auth_user']['role'] ?? '') === 'Leader' && empty($_SESSION['auth_user']['is_admin_master']) && !isset($_GET['logout']) && ($_POST['action'] ?? '') !== 'login_cred') {
+    list($okSessLdr, $msgSessLdr) = check_and_bind_leader_device(
+        (string)($_SESSION['auth_user']['username'] ?? ''),
+        (string)($_SESSION['auth_user']['leader_scope'] ?? ''),
+        $leaderLocksFile,
+        $leaderDualReportsFile,
+        $auditLogFile,
+        $deviceTokenNow,
+        session_id(),
+        false
+    );
+    $leaderLocksMap = load_json_safe($leaderLocksFile, []);
+    $leaderDualReports = load_json_safe($leaderDualReportsFile, []);
+    if (!$okSessLdr) {
+        $_SESSION = [];
+        @session_destroy();
+        $loginError = $msgSessLdr;
+    }
+}
+
+// Bebaskan exclusive session file lock pada GET agar multi-tab tidak hang
+if ($_SERVER['REQUEST_METHOD'] !== 'POST' && !isset($_GET['logout'])) {
+    @session_write_close();
+}
 
 // ============================================================================
 // ENDPOINT UPLOAD GAMBAR PNG RELAY -> SERVER PHP (CADANGAN JIKA BROWSER DIBLOKIR)
@@ -936,6 +1261,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'api_s
         $modeP   = ($_POST['mode_prospect'] ?? 'merge') === 'replace' ? 'replace' : 'merge';
 
         $targetNama = $appData['sumber']['target'] ?? 'TARGET PER MONTH.xlsx';
+        $newTargetUploaded = false;
         if (!empty($_FILES['file_target']['name']) && $_FILES['file_target']['error'] === UPLOAD_ERR_OK) {
             $origT = basename((string)$_FILES['file_target']['name']);
             if (strtolower(pathinfo($origT, PATHINFO_EXTENSION)) !== 'xlsx') {
@@ -945,6 +1271,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'api_s
                 throw new RuntimeException('Gagal menyimpan target_active.xlsx');
             }
             $targetNama = $origT;
+            $newTargetUploaded = true;
         }
         if (!file_exists($targetActiveFile) && file_exists($targetDefaultFile)) {
             @copy($targetDefaultFile, $targetActiveFile);
@@ -975,23 +1302,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'api_s
             throw new RuntimeException('Tidak ada data prospect yang dapat diproses');
         }
 
-        $hasil = proses_data([
-            'target_path'        => $targetActiveFile,
-            'target_name'        => $targetNama,
-            'sheet'              => $sheetIn,
-            'prospect_rows_awal' => $poolAwal,
-            'prospects'          => $uploadedProspects,
-            'bulan_lalu'         => $bLalu,
-            'bulan_ini'          => $bIni,
-            'tahun'              => $thn,
-            'total_hari'         => $tHari,
-            'hari_berjalan'      => $hJalan,
-            'hari_harian'        => $hHarian,
-            'hari_wo'            => $hWo,
-            'rasio_paid'         => $rasio,
-            'simpan_pool_path'   => $poolActiveFile,
+        $hasil = execute_server_data_sync([
+            'target_active'             => $targetActiveFile,
+            'target_name'               => $targetNama,
+            'sheet_in'                  => $sheetIn,
+            'prev_sheet'                => (string)($appData['params']['sheet'] ?? ''),
+            'prev_bulan'                => (int)($appData['params']['bulan_ini'] ?? 0),
+            'new_target_uploaded'       => $newTargetUploaded,
+            'auto_adjust_day_on_switch' => false,
+            'pool_awal'                 => $poolAwal,
+            'prospects'                 => $uploadedProspects,
+            'bulan_lalu'                => $bLalu,
+            'bulan_ini'                 => $bIni,
+            'tahun'                     => $thn,
+            'total_hari'                => $tHari,
+            'hari_berjalan'             => $hJalan,
+            'hari_harian'               => $hHarian,
+            'hari_wo'                   => $hWo,
+            'rasio_paid'                => $rasio,
+            'pool_active'               => $poolActiveFile,
         ]);
         foreach ($tmpClean as $tf) @unlink($tf);
+
+        if ($newTargetUploaded) {
+            sync_roles_from_target_php($hasil, $rolesStoreFile, $rolesCfg, $apiP);
+        }
 
         $hasil['bot_token_default'] = $appData['bot_token_default'] ?? '9242894728:AAF2oYVZlpfcHEIFcC9PdoeFQA6KuwF-njs';
         $hasil['sumber']['updated_at'] = date('Y-m-d H:i:s');
@@ -1069,7 +1404,7 @@ if (isset($_GET['download']) && !empty($_SESSION['auth_user'])) {
         $dlWoSum = $appData['wo_summary'] ?? [];
         if (!empty($dlWoSum['leader_summary'])) {
             echo '</table><br><h3>1C. MONITORING WORK ORDER (1. WO TODAY ' . htmlspecialchars((string)($dlWoSum['today_label'] ?? '')) . ' &amp; SA | 2. WO BESOK ' . htmlspecialchars((string)($dlWoSum['besok_label'] ?? '')) . ' | 3. WAITING WO)</h3>';
-            echo '<table border="1"><tr><th>Sales Leader</th><th>Total WO Today</th><th>SA (Active)</th><th>On Install</th><th>WO Besok (H+1)</th><th>Besok On Install</th><th>Besok Waiting WO</th><th>Waiting WO</th></tr>';
+            echo '<table border="1"><tr><th>Sales Leader</th><th>Total WO Today</th><th>SA (Active)</th><th>On Install</th><th>WO Besok (H+1)</th><th>Besok On Install</th><th>Besok Waiting WO</th><th>Waiting WO</th><th>Back To Sales</th></tr>';
             foreach ($dlWoSum['leader_summary'] as $wr) {
                 if (!empty($wr['is_grand_total']) && $dlScope !== 'Semua Leader') continue;
                 if (empty($wr['is_grand_total']) && $dlScope !== 'Semua Leader' && $wr['leader'] !== $dlScope) continue;
@@ -1080,7 +1415,15 @@ if (isset($_GET['download']) && !empty($_SESSION['auth_user'])) {
                 $sBon = (int)($wr['besok_on_installation'] ?? 0);
                 $sBwt = (int)($wr['besok_waiting_wo'] ?? 0);
                 $sWwo = (int)($wr['waiting_wo'] ?? 0);
-                echo '<tr><td>' . htmlspecialchars((string)$wr['leader']) . "</td><td>{$sTot}</td><td>{$sSa}</td><td>{$sOn}</td><td>{$sBsk}</td><td>{$sBon}</td><td>{$sBwt}</td><td>{$sWwo}</td></tr>";
+                $sBts = (int)($wr['waiting_back_to_sales'] ?? 0);
+                echo '<tr><td>' . htmlspecialchars((string)$wr['leader']) . "</td><td>{$sTot}</td><td>{$sSa}</td><td>{$sOn}</td><td>{$sBsk}</td><td>{$sBon}</td><td>{$sBwt}</td><td>{$sWwo}</td><td>{$sBts}</td></tr>";
+            }
+        }
+        $dlBtsItems = array_values(array_filter($dlWoSum['back_to_sales_items'] ?? [], fn($it) => $dlScope === 'Semua Leader' || ($it['leader'] ?? '') === $dlScope));
+        if (!empty($dlBtsItems)) {
+            echo '</table><br><h3>1C2. INFO ID PELANGGAN BACK TO SALES PADA 3. WAITING WO (' . count($dlBtsItems) . ' Customer)</h3><table border="1"><tr><th>No</th><th>ID Pelanggan (Customer No)</th><th>No Prospect</th><th>Nama Pelanggan</th><th>Salesname</th><th>Sales Leader</th><th>Created Date</th><th>Status</th></tr>';
+            foreach ($dlBtsItems as $bi => $bit) {
+                echo '<tr><td>' . ($bi + 1) . '</td><td>' . htmlspecialchars((string)($bit['id_pelanggan'] ?? '-')) . '</td><td>' . htmlspecialchars((string)($bit['prospect_no'] ?? '-')) . '</td><td>' . htmlspecialchars((string)($bit['customer_name'] ?? '-')) . '</td><td>' . htmlspecialchars((string)($bit['salesname'] ?? '-')) . '</td><td>' . htmlspecialchars((string)($bit['leader'] ?? '-')) . '</td><td>' . htmlspecialchars((string)($bit['created_date'] ?? '-')) . '</td><td>' . htmlspecialchars((string)($bit['status'] ?? 'Back To Sales')) . '</td></tr>';
             }
         }
         $dlLdrKom = $appData['leader_komisi_rows'] ?? [];
@@ -1110,8 +1453,16 @@ if (isset($_GET['download']) && !empty($_SESSION['auth_user'])) {
     }
 }
 
-// Handler Logout
+// Handler Logout (pertahankan kunci IP/Device Leader, hanya tandai sesi tidak aktif)
 if (isset($_GET['logout'])) {
+    if (!empty($_SESSION['auth_user']) && ($_SESSION['auth_user']['role'] ?? '') === 'Leader' && empty($_SESSION['auth_user']['is_admin_master'])) {
+        $uOut = strtolower(trim((string)($_SESSION['auth_user']['username'] ?? '')));
+        if ($uOut !== '' && isset($leaderLocksMap[$uOut]) && is_array($leaderLocksMap[$uOut])) {
+            $leaderLocksMap[$uOut]['active_logged_in'] = false;
+            $leaderLocksMap[$uOut]['active_session_id'] = '';
+            @file_put_contents($leaderLocksFile, json_encode($leaderLocksMap, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+        }
+    }
     $_SESSION = [];
     if (ini_get("session.use_cookies")) {
         $params = session_get_cookie_params();
@@ -1151,18 +1502,43 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
             } else {
                 $found = authenticate_user($rawU, $rawP, $saCfg, $rolesCfg);
                 if ($found) {
-                    rate_limit_clear($rateLimitFile);
-                    session_regenerate_id(true);
-                    $_SESSION['auth_user'] = $found;
-                    if (!empty($found['is_admin_master'])) {
-                        // Disimpan hanya di memory session server untuk membuka Brankas Vault terenkripsi
-                        $_SESSION['_sa_vault_key'] = $rawP;
+                    $lockBlocked = false;
+                    if (($found['role'] ?? '') === 'Leader' && empty($found['is_admin_master'])) {
+                        session_regenerate_id(true);
+                        list($okLdrLock, $msgLdrLock) = check_and_bind_leader_device(
+                            (string)$found['username'],
+                            (string)$found['leader_scope'],
+                            $leaderLocksFile,
+                            $leaderDualReportsFile,
+                            $auditLogFile,
+                            $deviceTokenNow,
+                            session_id(),
+                            true
+                        );
+                        $leaderLocksMap = load_json_safe($leaderLocksFile, []);
+                        $leaderDualReports = load_json_safe($leaderDualReportsFile, []);
+                        if (!$okLdrLock) {
+                            $lockBlocked = true;
+                            $_SESSION['auth_user'] = null;
+                            unset($_SESSION['auth_user'], $_SESSION['_sa_vault_key']);
+                            $loginError = $msgLdrLock;
+                        }
                     } else {
-                        unset($_SESSION['_sa_vault_key']);
+                        session_regenerate_id(true);
                     }
-                    waf_log_event($auditLogFile, 'AUTH-SUCCESS', $found['username'], 'Login berhasil sebagai ' . $found['role']);
-                    header('Location: index.php');
-                    exit;
+                    if (!$lockBlocked) {
+                        rate_limit_clear($rateLimitFile);
+                        $_SESSION['auth_user'] = $found;
+                        if (!empty($found['is_admin_master'])) {
+                            // Disimpan hanya di memory session server untuk membuka Brankas Vault terenkripsi
+                            $_SESSION['_sa_vault_key'] = $rawP;
+                        } else {
+                            unset($_SESSION['_sa_vault_key']);
+                        }
+                        waf_log_event($auditLogFile, 'AUTH-SUCCESS', $found['username'], 'Login berhasil sebagai ' . $found['role']);
+                        header('Location: index.php');
+                        exit;
+                    }
                 } else {
                     list($fails, $kenaLock) = rate_limit_fail($rateLimitFile, $auditLogFile, $rawU);
                     if ($kenaLock) {
@@ -1237,17 +1613,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         $curRole = $_SESSION['auth_user']['role'] ?? '';
         $curDisp = (string)($_SESSION['auth_user']['display_name'] ?? $curRole);
         $curUname = (string)($_SESSION['auth_user']['username'] ?? $curRole);
+        $saKeyUpload = (string)($_SESSION['_sa_vault_key'] ?? '');
         @session_write_close();
         if (!in_array($curRole, ['Admin', 'Leader'], true)) {
             $actionStatus = '<div class="alert-err">🚫 Akses Ditolak: Hanya Super Admin dan Sales Leader yang diizinkan mengupdate data di server!</div>';
         } else {
             try {
-                $sheetInput   = trim((string)($_POST['sheet_name'] ?? "NOVEMBER'26"));
-                $bulanLaluIn  = max(1, min(12, (int)($_POST['bulan_lalu'] ?? 10)));
-                $bulanIniIn   = max(1, min(12, (int)($_POST['bulan_ini'] ?? 11)));
+                $sheetInput   = trim((string)($_POST['sheet_name'] ?? 'AUTO'));
+                $bulanLaluIn  = max(1, min(12, (int)($_POST['bulan_lalu'] ?? 11)));
+                $bulanIniIn   = max(1, min(12, (int)($_POST['bulan_ini'] ?? 12)));
                 $tahunIn      = max(2020, min(2035, (int)($_POST['tahun'] ?? 2026)));
-                $totalHariIn  = max(1, min(31, (int)($_POST['total_hari'] ?? 30)));
-                $hariJalanIn  = max(1, min($totalHariIn, (int)($_POST['hari_berjalan'] ?? 24)));
+                $totalHariIn  = max(1, min(31, (int)($_POST['total_hari'] ?? 31)));
+                $hariJalanIn  = max(1, min(31, (int)($_POST['hari_berjalan'] ?? 1)));
                 $hariHarianIn = max(1, min(31, (int)($_POST['hari_harian'] ?? $hariJalanIn)));
                 $hariWoIn     = max(1, min(31, (int)($_POST['hari_wo'] ?? $hariHarianIn)));
                 $rasioPaidIn  = max(0.5, min(5.0, (float)($_POST['rasio_paid'] ?? 1.25)));
@@ -1257,6 +1634,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 if (!$okSh) throw new RuntimeException($msgSh);
 
                 $targetNama = $appData['sumber']['target'] ?? 'TARGET PER MONTH.xlsx';
+                $newTargetUploaded = false;
                 if (!empty($_FILES['file_target']['name']) && $_FILES['file_target']['error'] === UPLOAD_ERR_OK) {
                     $origTarget = basename((string)$_FILES['file_target']['name']);
                     if (strtolower(pathinfo($origTarget, PATHINFO_EXTENSION)) !== 'xlsx') {
@@ -1266,6 +1644,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                         throw new RuntimeException('Gagal menyimpan file Target ke folder server.');
                     }
                     $targetNama = $origTarget;
+                    $newTargetUploaded = true;
                 }
                 if (!file_exists($targetActiveFile) && file_exists($targetDefaultFile)) {
                     @copy($targetDefaultFile, $targetActiveFile);
@@ -1303,23 +1682,31 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     throw new RuntimeException('Pilih minimal 1 file list_prospect (.xls / .xlsx / .csv) untuk diupload.');
                 }
 
-                $hasilBaru = proses_data([
-                    'target_path'        => $targetActiveFile,
-                    'target_name'        => $targetNama,
-                    'sheet'              => $sheetInput,
-                    'prospect_rows_awal' => $existingPool,
-                    'prospects'          => $uploadedProspects,
-                    'bulan_lalu'         => $bulanLaluIn,
-                    'bulan_ini'          => $bulanIniIn,
-                    'tahun'              => $tahunIn,
-                    'total_hari'         => $totalHariIn,
-                    'hari_berjalan'      => $hariJalanIn,
-                    'hari_harian'        => $hariHarianIn,
-                    'hari_wo'            => $hariWoIn,
-                    'rasio_paid'         => $rasioPaidIn,
-                    'simpan_pool_path'   => $poolActiveFile,
+                $hasilBaru = execute_server_data_sync([
+                    'target_active'             => $targetActiveFile,
+                    'target_name'               => $targetNama,
+                    'sheet_in'                  => $sheetInput,
+                    'prev_sheet'                => (string)($appData['params']['sheet'] ?? ''),
+                    'prev_bulan'                => (int)($appData['params']['bulan_ini'] ?? 0),
+                    'new_target_uploaded'       => $newTargetUploaded,
+                    'auto_adjust_day_on_switch' => true,
+                    'pool_awal'                 => $existingPool,
+                    'prospects'                 => $uploadedProspects,
+                    'bulan_lalu'                => $bulanLaluIn,
+                    'bulan_ini'                 => $bulanIniIn,
+                    'tahun'                     => $tahunIn,
+                    'total_hari'                => $totalHariIn,
+                    'hari_berjalan'             => $hariJalanIn,
+                    'hari_harian'               => $hariHarianIn,
+                    'hari_wo'                   => $hariWoIn,
+                    'rasio_paid'                => $rasioPaidIn,
+                    'pool_active'               => $poolActiveFile,
                 ]);
                 foreach ($tmpFilesToClean as $tf) @unlink($tf);
+
+                if ($newTargetUploaded || ($hasilBaru['params']['sheet'] ?? '') !== ($appData['params']['sheet'] ?? '')) {
+                    sync_roles_from_target_php($hasilBaru, $rolesStoreFile, $rolesCfg, $saKeyUpload);
+                }
 
                 $hasilBaru['bot_token_default'] = $appData['bot_token_default'] ?? '9242894728:AAF2oYVZlpfcHEIFcC9PdoeFQA6KuwF-njs';
                 $hasilBaru['sumber']['updated_at'] = date('Y-m-d H:i:s');
@@ -1327,7 +1714,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
                 file_put_contents($dataFile, json_encode($hasilBaru, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX);
                 $appData = $hasilBaru;
-                waf_log_event($auditLogFile, 'DATA-UPDATE', $curUname, 'Update server selesai: ' . ($hasilBaru['periode_label'] ?? ''));
+                $sheetPakai = (string)($hasilBaru['params']['sheet'] ?? $sheetInput);
+                waf_log_event($auditLogFile, 'DATA-UPDATE', $curUname, 'Update server selesai (' . $sheetPakai . '): ' . ($hasilBaru['periode_label'] ?? ''));
 
                 $jmlAgen = count($hasilBaru['agent_rows'] ?? []);
                 $jmlBarisP = number_format((int)($hasilBaru['sumber']['total_baris_prospect'] ?? 0), 0, ',', '.');
@@ -1335,12 +1723,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     ? ('File Baru: ' . implode(', ', array_column($uploadedProspects, 'name')))
                     : 'Database Prospect Aktif Server';
 
-                $actionStatus = '<div class="alert-ok">✅ <b>SEMUA DATA BERHASIL DI-UPDATE LANGSUNG KE SERVER (TANPA DOCKER)!</b><br>'
-                    . '📊 Sheet Target: <b>' . htmlspecialchars($sheetInput) . '</b> (' . $jmlAgen . ' Agen) | '
+                $actionStatus = '<div class="alert-ok">✅ <b>SEMUA DATA &amp; DAFTAR AGENT BERHASIL DI-UPDATE LANGSUNG KE SERVER!</b><br>'
+                    . '📊 Sheet Target Aktif: <b>' . htmlspecialchars($sheetPakai) . '</b> (' . $jmlAgen . ' Agent Terdaftar) | '
                     . '📂 Total Prospect Unik: <b>' . $jmlBarisP . ' baris</b> (' . htmlspecialchars($infoUploadStr) . ') | '
                     . '🗓 Periode MTD: <b>' . htmlspecialchars($hasilBaru['periode_label']) . ' (' . $hasilBaru['target_persen_mtd'] . '%)</b> | '
                     . '📅 Cek Harian: <b>' . htmlspecialchars($hasilBaru['daily_prod_date_label'] ?? '') . '</b> | '
-                    . '🛠️ WO Today: <b>' . (int)($hasilBaru['wo_summary']['wo_today_totals']['total'] ?? 0) . '</b> / Waiting: <b>' . (int)($hasilBaru['wo_summary']['waiting_wo_total'] ?? 0) . '</b> / Besok: <b>' . (int)($hasilBaru['wo_summary']['wo_besok_total'] ?? 0) . '</b></div>';
+                    . '🛠️ WO Today: <b>' . (int)($hasilBaru['wo_summary']['wo_today_totals']['total'] ?? 0) . '</b> / Waiting: <b>' . (int)($hasilBaru['wo_summary']['waiting_wo_total'] ?? 0) . '</b> (Back To Sales: <b>' . (int)($hasilBaru['wo_summary']['back_to_sales_total'] ?? 0) . '</b>) / Besok: <b>' . (int)($hasilBaru['wo_summary']['wo_besok_total'] ?? 0) . '</b></div>';
             } catch (Throwable $e) {
                 $actionStatus = '<div class="alert-err">❌ <b>Gagal Memproses Data Excel:</b> ' . htmlspecialchars($e->getMessage()) . '</div>';
             }
@@ -1407,9 +1795,92 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 $rolesCfg['leader_default_hash'] = $hLdr;
                 foreach (($rolesCfg['leaders'] ?? []) as $lk => $lv) {
                     $rolesCfg['leaders'][$lk]['hash'] = $hLdr;
+                    if (!empty($curVault)) $curVault['leaders']['passwords'][$lk] = $ldrP;
                 }
                 if (!empty($curVault)) $curVault['leaders']['pass_default'] = $ldrP;
                 $msgOk = "👨‍💼 Password seluruh <b>Sales Leader</b> berhasil diperbarui di server!";
+            } elseif ($targetRole === 'create_leader') {
+                $newLdrU = strtolower(preg_replace('/\s+/', '', trim((string)($_POST['new_ldr_user'] ?? ''))));
+                $newLdrNm = trim((string)($_POST['new_ldr_name_sel'] ?? ''));
+                if ($newLdrNm === '__CUSTOM__' || $newLdrNm === '') {
+                    $newLdrNm = trim((string)($_POST['new_ldr_name'] ?? ''));
+                }
+                $newLdrP = trim((string)($_POST['new_ldr_pass_single'] ?? ''));
+                if (!preg_match('/^[a-z0-9._\-]{4,40}$/', $newLdrU) || is_blocked_legacy_cred($newLdrU, $newLdrP)) {
+                    throw new RuntimeException('ID Leader harus 4-40 karakter (huruf kecil, angka, titik, _ , -) & bukan kredensial terlarang.');
+                }
+                if ($newLdrNm === '') {
+                    throw new RuntimeException('Nama Sales Leader / Tim wajib diisi.');
+                }
+                if (strlen($newLdrP) < 8) {
+                    throw new RuntimeException('Password Leader baru minimal 8 karakter!');
+                }
+                if (!isset($rolesCfg['leaders']) || !is_array($rolesCfg['leaders'])) $rolesCfg['leaders'] = [];
+                $isUpdate = isset($rolesCfg['leaders'][$newLdrU]);
+                $rolesCfg['leaders'][$newLdrU] = [
+                    'leader'     => $newLdrNm,
+                    'hash'       => hash('sha256', $newLdrP),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ];
+                if (!empty($curVault)) {
+                    $curVault['leaders']['ids'][$newLdrU] = $newLdrNm;
+                    $curVault['leaders']['passwords'][$newLdrU] = $newLdrP;
+                    $curVault['updated_at'] = date('Y-m-d H:i:s');
+                }
+                $msgOk = "➕ ID & Password Sales Leader <code>" . htmlspecialchars($newLdrU) . "</code> (Tim: <b>" . htmlspecialchars($newLdrNm) . "</b>) berhasil " . ($isUpdate ? 'diperbarui' : 'dibuat') . " di server!";
+            } elseif ($targetRole === 'update_single_leader') {
+                $editU = strtolower(trim((string)($_POST['ldr_u'] ?? '')));
+                $editP = trim((string)($_POST['edit_ldr_pass'] ?? ''));
+                if ($editU === '' || !isset($rolesCfg['leaders'][$editU])) {
+                    throw new RuntimeException('ID Leader tidak ditemukan.');
+                }
+                if (strlen($editP) < 8 || is_blocked_legacy_cred($editU, $editP)) {
+                    throw new RuntimeException('Password Leader baru minimal 8 karakter & bukan password lama.');
+                }
+                $rolesCfg['leaders'][$editU]['hash'] = hash('sha256', $editP);
+                $rolesCfg['leaders'][$editU]['updated_at'] = date('Y-m-d H:i:s');
+                if (!empty($curVault)) {
+                    $curVault['leaders']['ids'][$editU] = $rolesCfg['leaders'][$editU]['leader'];
+                    $curVault['leaders']['passwords'][$editU] = $editP;
+                }
+                $msgOk = "🔑 Password akun Leader <code>" . htmlspecialchars($editU) . "</code> berhasil diubah!";
+            } elseif ($targetRole === 'delete_single_leader') {
+                $delU = strtolower(trim((string)($_POST['ldr_u'] ?? '')));
+                if ($delU === '' || !isset($rolesCfg['leaders'][$delU])) {
+                    throw new RuntimeException('ID Leader tidak ditemukan.');
+                }
+                $delNm = (string)($rolesCfg['leaders'][$delU]['leader'] ?? $delU);
+                unset($rolesCfg['leaders'][$delU]);
+                if (!empty($curVault)) {
+                    unset($curVault['leaders']['ids'][$delU], $curVault['leaders']['passwords'][$delU]);
+                }
+                if (isset($leaderLocksMap[$delU])) {
+                    unset($leaderLocksMap[$delU]);
+                    @file_put_contents($leaderLocksFile, json_encode($leaderLocksMap, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+                }
+                $msgOk = "🗑️ Akun Leader <code>" . htmlspecialchars($delU) . "</code> (" . htmlspecialchars($delNm) . ") berhasil dihapus.";
+            } elseif ($targetRole === 'reset_leader_lock') {
+                $rstU = strtolower(trim((string)($_POST['ldr_u'] ?? '__ALL__')));
+                if ($rstU === '__all__' || $rstU === '') {
+                    $cntRst = count($leaderLocksMap);
+                    $leaderLocksMap = [];
+                    @file_put_contents($leaderLocksFile, '{}', LOCK_EX);
+                    waf_log_event($auditLogFile, 'LEADER-LOCK-RESET', $_SESSION['auth_user']['username'] ?? 'sa', "Reset semua ({$cntRst}) kunci perangkat Leader");
+                    $msgOk = "🔓 Semua kunci perangkat &amp; IP Sales Leader ({$cntRst} akun) berhasil direset! Leader dapat login dari perangkat/IP baru.";
+                } else {
+                    if (isset($leaderLocksMap[$rstU])) {
+                        unset($leaderLocksMap[$rstU]);
+                        @file_put_contents($leaderLocksFile, json_encode($leaderLocksMap, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
+                        waf_log_event($auditLogFile, 'LEADER-LOCK-RESET', $rstU, 'Kunci perangkat direset Super Admin');
+                        $msgOk = "🔓 Kunci perangkat &amp; IP akun Leader <code>" . htmlspecialchars($rstU) . "</code> berhasil direset!";
+                    } else {
+                        $msgOk = "ℹ️ Akun <code>" . htmlspecialchars($rstU) . "</code> sedang tidak terkunci di perangkat mana pun.";
+                    }
+                }
+            } elseif ($targetRole === 'clear_dual_reports') {
+                $leaderDualReports = [];
+                @file_put_contents($leaderDualReportsFile, '[]', LOCK_EX);
+                $msgOk = "🧹 Daftar laporan pelanggaran Dual-Login Leader berhasil dibersihkan.";
             } elseif ($targetRole === 'agen_pass') {
                 $agtP = trim((string)($_POST['new_agt_pass'] ?? ''));
                 if (strlen($agtP) < 8 || is_blocked_legacy_cred('x', $agtP)) {
@@ -1521,6 +1992,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                             $tWwo = (int)($wr['waiting_wo'] ?? 0);
                             $woLines[] = ($isGtW ? "🏆 <b>" : "• <b>") . $escTg((string)($wr['leader'] ?? '')) . "</b>: Today=<b>{$tTot}</b> (<b>SA={$tSa}</b>, OnInst={$tOn}) | Besok=<b>{$tBsk}</b> (OI={$tBon}, Wait={$tBwt}) | Waiting WO=<b>{$tWwo}</b>";
                         }
+                        $btsItemsTg = array_values(array_filter($woSumTg['back_to_sales_items'] ?? [], static fn($it) => $scopeSend === 'Semua Leader' || ((string)($it['leader'] ?? '') === $scopeSend)));
+                        if (!empty($btsItemsTg)) {
+                            $btsListTxt = [];
+                            foreach (array_slice($btsItemsTg, 0, 12) as $bit) {
+                                $btsListTxt[] = "ID " . $escTg((string)($bit['id_pelanggan'] ?? '-')) . " (" . $escTg((string)($bit['customer_name'] ?? '-')) . " / " . $escTg((string)($bit['salesname'] ?? '-')) . ")";
+                            }
+                            if (count($btsItemsTg) > 12) $btsListTxt[] = "+" . (count($btsItemsTg) - 12) . " lainnya";
+                            $woLines[] = "🔄 <b>Back To Sales pd Waiting WO (" . count($btsItemsTg) . ")</b>: " . implode(', ', $btsListTxt);
+                        }
                         $blocks[] = implode("\n", $woLines) . "\n━━━━━━━━━━━━━━━━━━━━━━\n";
                     }
 
@@ -1619,31 +2099,37 @@ $mtdRows      = $appData['mtd_rows'] ?? [];
 $agentRows    = $appData['agent_rows'] ?? [];
 $leaderKomRows = $appData['leader_komisi_rows'] ?? [];
 $dailyRows    = $appData['daily_prod_rows'] ?? [];
-$dailyLbl     = (string)($appData['daily_prod_date_label'] ?? '24-Nov-26');
-$dailyDay     = (int)($appData['daily_prod_day'] ?? 24);
-$tglTersedia  = $appData['tanggal_tersedia'] ?? range(1, 24);
+$dailyLbl     = (string)($appData['daily_prod_date_label'] ?? '1-Dec-26');
+$dailyDay     = (int)($appData['daily_prod_day'] ?? 1);
+$tglTersedia  = $appData['tanggal_tersedia'] ?? [1];
 $woSummary    = $appData['wo_summary'] ?? [];
 $woDay        = (int)($woSummary['day'] ?? $dailyDay);
 $woAvailDays  = $woSummary['available_days'] ?? $tglTersedia;
-$targetMtd    = (int)($appData['target_persen_mtd'] ?? 80);
-$periodeLabel = $appData['periode_label'] ?? '24-Nov-2026';
-$hariBerjalan = (int)($appData['hari_berjalan'] ?? 24);
-$totalHari    = (int)($appData['total_hari'] ?? 30);
-$sisaHari     = (int)($appData['sisa_hari'] ?? 6);
-$kolOct       = $appData['kol_oct'] ?? ('SA OCT 1-' . $hariBerjalan);
-$kolNov       = $appData['kol_nov'] ?? ('SA NOV 1-' . $hariBerjalan);
-$lblBlnIni    = $appData['label_bulan_ini'] ?? 'NOV';
+$targetMtd    = (int)($appData['target_persen_mtd'] ?? 3);
+$periodeLabel = $appData['periode_label'] ?? '1-Dec-2026';
+$hariBerjalan = (int)($appData['hari_berjalan'] ?? 1);
+$totalHari    = (int)($appData['total_hari'] ?? 31);
+$sisaHari     = (int)($appData['sisa_hari'] ?? 30);
+$kolOct       = $appData['kol_oct'] ?? ('SA NOV 1-' . $hariBerjalan);
+$kolNov       = $appData['kol_nov'] ?? ('SA DEC 1-' . $hariBerjalan);
+$lblBlnIni    = $appData['label_bulan_ini'] ?? 'DEC';
 $defaultToken = $appData['bot_token_default'] ?? '9242894728:AAF2oYVZlpfcHEIFcC9PdoeFQA6KuwF-njs';
 $paramsCur    = $appData['params'] ?? [
-    'sheet' => "NOVEMBER'26",
-    'bulan_lalu' => 10,
-    'bulan_ini' => 11,
+    'sheet' => "DESEMBER'26",
+    'bulan_lalu' => 11,
+    'bulan_ini' => 12,
     'tahun' => 2026,
-    'total_hari' => 30,
-    'hari_berjalan' => 24,
-    'hari_harian' => 24,
+    'total_hari' => 31,
+    'hari_berjalan' => 1,
+    'hari_harian' => 1,
     'rasio_paid' => 1.25,
 ];
+$targetSheetsAvail = $appData['target_sheets'] ?? [];
+if (empty($targetSheetsAvail) && file_exists($targetActiveFile)) {
+    $targetSheetsAvail = daftar_sheet_target_valid($targetActiveFile);
+} elseif (empty($targetSheetsAvail) && file_exists($targetDefaultFile)) {
+    $targetSheetsAvail = daftar_sheet_target_valid($targetDefaultFile);
+}
 $sumberCur    = $appData['sumber'] ?? [];
 
 $leaders = [];
@@ -1804,7 +2290,7 @@ $authUser = $_SESSION['auth_user'] ?? null;
             <div class="badge-bar" style="justify-content:center; margin-top:12px;">
                 <span class="badge">🛡️ WAF Firewall: ACTIVE</span>
                 <span class="badge">🔐 PBKDF2-SHA256 Auth</span>
-                <span class="badge">🚫 Anti-Brute Force IP</span>
+                <span class="badge">🚫 Anti Dual-Login 1 Device/IP</span>
             </div>
         </div>
 
@@ -1899,12 +2385,18 @@ $authUser = $_SESSION['auth_user'] ?? null;
     <?= $tgStatus ?>
 
     <?php if ($isAdminMaster): ?>
+        <?php if (!empty($leaderDualReports)): ?>
+            <div class="alert-err" style="border-left:6px solid #dc2626;">
+                🚨 <b>PERINGATAN WAJIB LAPOR (<?= count($leaderDualReports) ?>x Percobaan Dual-Login / Ganti Perangkat Leader):</b>
+                Ada percobaan login akun Sales Leader dari IP / perangkat berbeda (&gt; 1 device). Buka <b>Brankas &amp; Pengelola ID/Password</b> di bawah untuk melihat detail &amp; reset kunci bila sudah melapor.
+            </div>
+        <?php endif; ?>
         <!-- BRANKAS & PENGELOLA ID/PASSWORD SEMUA ROLE (KHUSUS SUPER ADMIN) -->
-        <details class="vault-box">
-            <summary>🔐 BRANKAS &amp; PENGELOLA ID/PASSWORD SELURUH ROLE + LOG WAF (KHUSUS SUPER ADMIN)</summary>
+        <details class="vault-box" <?= !empty($leaderDualReports) ? 'open' : '' ?>>
+            <summary>🔐 BRANKAS &amp; PENGELOLA ID/PASSWORD SEMUA ROLE + KUNCI PERANGKAT LEADER + LOG WAF (KHUSUS SUPER ADMIN)</summary>
             <div style="margin-top:14px; background:#fff; color:#0f172a; padding:16px; border-radius:10px;">
                 <p style="margin:0 0 10px 0; font-size:0.84rem; color:#0f172a;">
-                    ✅ Seluruh ID &amp; password lama (<code>admin/admin123</code>, <code>finance/finance123</code>, <code>leader123</code>, <code>agen123</code>) <b>diblokir permanen</b>.
+                    ✅ Seluruh ID &amp; password lama (<code>admin/admin123</code>, <code>finance/finance123</code>, <code>leader123</code>, <code>agen123</code>) <b>diblokir permanen</b>. Akun Leader otomatis dikunci pada <b>1 Perangkat &amp; 1 IP pertama</b> (&gt; 1 wajib lapor).
                 </p>
                 <div class="table-wrap">
                     <table>
@@ -1916,7 +2408,7 @@ $authUser = $_SESSION['auth_user'] ?? null;
                                 <td><b>👑 Super Admin</b></td>
                                 <td><code><?= htmlspecialchars($saCfg['username']) ?></code></td>
                                 <td><code><?= htmlspecialchars((string)($_SESSION['_sa_vault_key'] ?? '🔒 Terenkripsi PBKDF2')) ?></code></td>
-                                <td class="left">Akses Penuh + Upload Excel + Kelola Semua ID/Pass + Audit WAF</td>
+                                <td class="left">Akses Penuh + Upload Excel + Kelola Semua ID/Pass + Kunci Leader + Audit WAF</td>
                             </tr>
                             <tr>
                                 <td><b>💳 Finance</b></td>
@@ -1925,10 +2417,10 @@ $authUser = $_SESSION['auth_user'] ?? null;
                                 <td class="left">Semua Leader | Revenue Netto (PPN 11%) &amp; Estimasi Komisi</td>
                             </tr>
                             <tr>
-                                <td><b>👨‍💼 Sales Leader (11 Tim)</b></td>
+                                <td><b>👨‍💼 Sales Leader (<?= count($rolesCfg['leaders'] ?? []) ?> Tim)</b></td>
                                 <td class="left"><code><?= htmlspecialchars(implode(', ', array_keys($rolesCfg['leaders'] ?? []))) ?></code></td>
                                 <td><code><?= htmlspecialchars((string)($unlockedVault['leaders']['pass_default'] ?? '🔒 Terenkripsi')) ?></code></td>
-                                <td class="left">Upload Excel + Monitoring Tim Sendiri + Rekap Blm Produktif + Telegram</td>
+                                <td class="left">Upload Excel + Tim Sendiri + Telegram (<b>Terkunci 1 Device &amp; IP Pertama</b>)</td>
                             </tr>
                             <tr>
                                 <td><b>👤 Agen Telesales (<?= count($rolesCfg['agen_accounts'] ?? []) ?> Akun)</b></td>
@@ -1962,7 +2454,129 @@ $authUser = $_SESSION['auth_user'] ?? null;
                 <?php endif; ?>
 
                 <hr style="margin:16px 0; border:0; border-top:1px solid #e2e8f0;">
-                <h4 style="margin:0 0 10px 0;">🔑 Ubah ID &amp; Password Semua Role Langsung di Server</h4>
+                <h4 style="margin:0 0 10px 0;">👨‍💼 Buat ID &amp; Password Sales Leader Baru + Status Kunci 1 Device/IP</h4>
+                <div class="grid-2">
+                    <form method="post" style="background:#eff6ff; padding:14px; border-radius:8px; border:1px solid #93c5fd;">
+                        <input type="hidden" name="action" value="update_all_credentials">
+                        <input type="hidden" name="target_role" value="create_leader">
+                        <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                        <b>➕ Create / Tambah ID &amp; Password Leader:</b>
+                        <input type="text" name="new_ldr_user" placeholder="ID Login baru (mis. ldr_andi26)..." required style="margin-top:8px;">
+                        <select name="new_ldr_name_sel" onchange="document.getElementById('custom-ldr-wrap').style.display=(this.value==='__CUSTOM__')?'block':'none';">
+                            <option value="__CUSTOM__">✍️ Ketik Nama Leader / Tim Manual...</option>
+                            <?php foreach ($leaders as $ldrOpt): ?>
+                                <option value="<?= htmlspecialchars($ldrOpt) ?>">Tim: <?= htmlspecialchars($ldrOpt) ?></option>
+                            <?php endforeach; ?>
+                        </select>
+                        <div id="custom-ldr-wrap">
+                            <input type="text" name="new_ldr_name" placeholder="Nama lengkap Sales Leader / Tim (jika manual)...">
+                        </div>
+                        <input type="password" name="new_ldr_pass_single" placeholder="Password Leader baru (min 8 char)..." required>
+                        <button type="submit" class="btn btn-green" style="width:100%;">➕ Buat Akun Leader di Server</button>
+                    </form>
+
+                    <div style="background:#fff7ed; padding:14px; border-radius:8px; border:1px solid #fdba74;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:6px; margin-bottom:8px;">
+                            <b>🚨 Pelanggaran Dual-Login (&gt;1 Device/IP — Wajib Lapor)</b>
+                            <?php if (!empty($leaderDualReports)): ?>
+                                <form method="post" style="margin:0;">
+                                    <input type="hidden" name="action" value="update_all_credentials">
+                                    <input type="hidden" name="target_role" value="clear_dual_reports">
+                                    <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                    <button type="submit" class="btn btn-amber" style="padding:4px 10px; font-size:0.74rem;">🧹 Bersihkan Log</button>
+                                </form>
+                            <?php endif; ?>
+                        </div>
+                        <?php if (empty($leaderDualReports)): ?>
+                            <div style="font-size:0.82rem; color:#166534;">✅ Belum ada pelanggaran dual-login atau perpindahan perangkat Leader yang tercatat.</div>
+                        <?php else: ?>
+                            <div class="table-wrap" style="max-height:210px; overflow-y:auto;">
+                                <table>
+                                    <thead><tr><th>Waktu</th><th>ID Leader</th><th>IP Lock</th><th>IP Coba</th><th>Keterangan</th></tr></thead>
+                                    <tbody>
+                                    <?php foreach (array_slice($leaderDualReports, 0, 20) as $drp): ?>
+                                        <tr>
+                                            <td><?= htmlspecialchars((string)($drp['time'] ?? '-')) ?></td>
+                                            <td><code><?= htmlspecialchars((string)($drp['username'] ?? '-')) ?></code></td>
+                                            <td><code><?= htmlspecialchars((string)($drp['locked_ip'] ?? '-')) ?></code></td>
+                                            <td style="color:#b91c1c;"><code><?= htmlspecialchars((string)($drp['attempt_ip'] ?? '-')) ?></code></td>
+                                            <td class="left"><?= htmlspecialchars((string)($drp['reason'] ?? 'WAJIB LAPOR')) ?></td>
+                                        </tr>
+                                    <?php endforeach; ?>
+                                    </tbody>
+                                </table>
+                            </div>
+                        <?php endif; ?>
+                    </div>
+                </div>
+
+                <?php if (!empty($rolesCfg['leaders'])): ?>
+                    <div class="table-wrap" style="margin-top:12px;">
+                        <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:6px;">
+                            <b>🔒 Daftar Akun Leader, Password &amp; Kunci Perangkat/IP (Anti Dual-Login)</b>
+                            <form method="post" style="margin:0;" onsubmit="return confirm('Reset semua kunci perangkat & IP akun Leader?');">
+                                <input type="hidden" name="action" value="update_all_credentials">
+                                <input type="hidden" name="target_role" value="reset_leader_lock">
+                                <input type="hidden" name="ldr_u" value="__ALL__">
+                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                <button type="submit" class="btn btn-amber" style="padding:5px 12px; font-size:0.78rem;">🔓 Reset Semua Kunci Perangkat</button>
+                            </form>
+                        </div>
+                        <table>
+                            <thead><tr><th>No</th><th>ID Leader</th><th>Nama Tim</th><th>Password Brankas</th><th>Status Kunci (IP &amp; Perangkat)</th><th>Ganti Password / Aksi</th></tr></thead>
+                            <tbody>
+                            <?php $noL = 1; foreach ($rolesCfg['leaders'] as $lu => $lm):
+                                $lkRec = $leaderLocksMap[$lu] ?? null;
+                                $passInd = $unlockedVault['leaders']['passwords'][$lu] ?? ($unlockedVault['leaders']['pass_default'] ?? '🔒 Terenkripsi');
+                            ?>
+                                <tr>
+                                    <td><?= $noL++ ?></td>
+                                    <td><code><?= htmlspecialchars((string)$lu) ?></code></td>
+                                    <td class="left"><b><?= htmlspecialchars((string)($lm['leader'] ?? '-')) ?></b></td>
+                                    <td><code><?= htmlspecialchars((string)$passInd) ?></code></td>
+                                    <td class="left">
+                                        <?php if ($lkRec): ?>
+                                            <span style="color:#b45309; font-weight:700;">🔒 Terkunci: IP <code><?= htmlspecialchars((string)($lkRec['locked_ip'] ?? '-')) ?></code></span>
+                                            <div style="font-size:0.73rem; color:#475569;">Dev: <code><?= htmlspecialchars((string)($lkRec['device_prefix'] ?? '-')) ?>...</code> | Seen: <?= htmlspecialchars((string)($lkRec['last_seen_at'] ?? '-')) ?></div>
+                                        <?php else: ?>
+                                            <span style="color:#16a34a;">🆓 Belum Terkunci (Siap Ikat Device #1)</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td style="white-space:nowrap;">
+                                        <form method="post" style="display:inline-flex; gap:4px; align-items:center; margin:0;">
+                                            <input type="hidden" name="action" value="update_all_credentials">
+                                            <input type="hidden" name="target_role" value="update_single_leader">
+                                            <input type="hidden" name="ldr_u" value="<?= htmlspecialchars((string)$lu) ?>">
+                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                            <input type="password" name="edit_ldr_pass" placeholder="Pass baru..." required style="width:120px; margin:0; padding:5px 8px; font-size:0.78rem;">
+                                            <button type="submit" class="btn" style="padding:5px 8px; font-size:0.76rem;">💾</button>
+                                        </form>
+                                        <?php if ($lkRec): ?>
+                                            <form method="post" style="display:inline; margin:0;">
+                                                <input type="hidden" name="action" value="update_all_credentials">
+                                                <input type="hidden" name="target_role" value="reset_leader_lock">
+                                                <input type="hidden" name="ldr_u" value="<?= htmlspecialchars((string)$lu) ?>">
+                                                <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                                <button type="submit" class="btn btn-amber" style="padding:5px 8px; font-size:0.76rem;" title="Reset Kunci Perangkat & IP">🔓</button>
+                                            </form>
+                                        <?php endif; ?>
+                                        <form method="post" style="display:inline; margin:0;" onsubmit="return confirm('Hapus akun Leader <?= htmlspecialchars((string)$lu) ?>?');">
+                                            <input type="hidden" name="action" value="update_all_credentials">
+                                            <input type="hidden" name="target_role" value="delete_single_leader">
+                                            <input type="hidden" name="ldr_u" value="<?= htmlspecialchars((string)$lu) ?>">
+                                            <input type="hidden" name="csrf_token" value="<?= htmlspecialchars($csrfToken) ?>">
+                                            <button type="submit" class="btn btn-red" style="padding:5px 8px; font-size:0.76rem;" title="Hapus Akun">🗑️</button>
+                                        </form>
+                                    </td>
+                                </tr>
+                            <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+
+                <hr style="margin:16px 0; border:0; border-top:1px solid #e2e8f0;">
+                <h4 style="margin:0 0 10px 0;">🔑 Ubah ID &amp; Password Massal / Admin / Finance</h4>
                 <div class="grid-2">
                     <form method="post" style="background:#f8fafc; padding:12px; border-radius:8px; border:1px solid #cbd5e1;">
                         <input type="hidden" name="action" value="update_all_credentials">
@@ -2034,9 +2648,9 @@ $authUser = $_SESSION['auth_user'] ?? null;
                 <div class="grid-3">
                     <div>
                         <label style="font-size:0.83rem;"><b>1️⃣ Upload File Target (<code>.xlsx</code>) — Opsional:</b></label>
-                        <input type="file" name="file_target" accept=".xlsx">
+                        <input type="file" name="file_target" accept=".xlsx" onchange="if(this.files && this.files.length){var s=document.getElementById('sel-sheet-target'); if(s) s.value='AUTO';}">
                         <div style="font-size:0.76rem; color:#475569; margin-top:-6px;">
-                            Aktif di server: <b><?= htmlspecialchars((string)($sumberCur['target'] ?? 'TARGET PER MONTH.xlsx')) ?></b>
+                            Aktif di server: <b><?= htmlspecialchars((string)($sumberCur['target'] ?? 'TARGET PER MONTH.xlsx')) ?></b> (otomatis deteksi sheet bulan terbaru)
                         </div>
                     </div>
                     <div>
@@ -2057,8 +2671,17 @@ $authUser = $_SESSION['auth_user'] ?? null;
 
                 <div class="grid-4" style="margin-top:8px;">
                     <div>
-                        <label style="font-size:0.81rem;"><b>Sheet File Target:</b></label>
-                        <input type="text" name="sheet_name" value="<?= htmlspecialchars((string)($paramsCur['sheet'] ?? "NOVEMBER'26")) ?>" required>
+                        <label style="font-size:0.81rem;"><b>Sheet File Target (Otomatis/Pilih):</b></label>
+                        <?php $curSheetSel = (string)($paramsCur['sheet'] ?? "DESEMBER'26"); ?>
+                        <select id="sel-sheet-target" name="sheet_name" required>
+                            <option value="AUTO">🔄 Auto-Deteksi Bulan Terbaru</option>
+                            <?php if ($curSheetSel !== '' && !in_array($curSheetSel, $targetSheetsAvail, true)): ?>
+                                <option value="<?= htmlspecialchars($curSheetSel) ?>" selected><?= htmlspecialchars($curSheetSel) ?></option>
+                            <?php endif; ?>
+                            <?php foreach ($targetSheetsAvail as $shOpt): ?>
+                                <option value="<?= htmlspecialchars($shOpt) ?>" <?= $shOpt === $curSheetSel ? 'selected' : '' ?>><?= htmlspecialchars($shOpt) ?></option>
+                            <?php endforeach; ?>
+                        </select>
                     </div>
                     <div>
                         <label style="font-size:0.81rem;"><b>Hari Berjalan (Cutoff MTD):</b></label>
@@ -2081,11 +2704,11 @@ $authUser = $_SESSION['auth_user'] ?? null;
                 <div class="grid-3">
                     <div>
                         <label style="font-size:0.81rem;"><b>Bulan Lalu (Pembanding 1-12):</b></label>
-                        <input type="number" name="bulan_lalu" min="1" max="12" value="<?= (int)($paramsCur['bulan_lalu'] ?? 10) ?>" required>
+                        <input type="number" name="bulan_lalu" min="1" max="12" value="<?= (int)($paramsCur['bulan_lalu'] ?? 11) ?>" required>
                     </div>
                     <div>
                         <label style="font-size:0.81rem;"><b>Bulan Ini (Berjalan 1-12):</b></label>
-                        <input type="number" name="bulan_ini" min="1" max="12" value="<?= (int)($paramsCur['bulan_ini'] ?? 11) ?>" required>
+                        <input type="number" name="bulan_ini" min="1" max="12" value="<?= (int)($paramsCur['bulan_ini'] ?? 12) ?>" required>
                     </div>
                     <div class="grid-2" style="gap:10px;">
                         <div>
@@ -2134,6 +2757,19 @@ $authUser = $_SESSION['auth_user'] ?? null;
                     $agWoMine = $awr;
                     break;
                 }
+            }
+            if (!$agWoMine && !empty($woSummary)) {
+                $agWoMine = [
+                    'leader'                => (string)($ag['leader'] ?? ''),
+                    'salesname'             => (string)($ag['name'] ?? ''),
+                    'today_total'           => 0,
+                    'today_sa'              => 0,
+                    'today_on_installation' => 0,
+                    'wo_besok'              => 0,
+                    'besok_on_installation' => 0,
+                    'besok_waiting_wo'      => 0,
+                    'waiting_wo'            => 0,
+                ];
             }
             if ($agWoMine): ?>
                 <div style="margin-top:10px; padding-top:10px; border-top:1px solid rgba(255,255,255,0.2); display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:10px;">
@@ -2375,6 +3011,8 @@ $authUser = $_SESSION['auth_user'] ?? null;
         $woBesokLbl     = (string)($woSummary['besok_label'] ?? '');
         $woBesokRngLbl  = $woBesokLbl;
         $woOtherSt      = $woSummary['wo_today_other_statuses'] ?? [];
+        $woBackToSales  = array_values(array_filter($woSummary['back_to_sales_items'] ?? [], fn($it) => $selectedScope === 'Semua Leader' || ($it['leader'] ?? '') === $selectedScope));
+        $woBtsSched     = array_values(array_filter($woSummary['back_to_sales_scheduled_items'] ?? [], fn($it) => $selectedScope === 'Semua Leader' || ($it['leader'] ?? '') === $selectedScope));
 
         // Hitung total mengikuti filter scope jika Leader / filter Admin tertentu dipilih
         $filtWoScope = function ($r) use ($selectedScope) {
@@ -2501,9 +3139,20 @@ $authUser = $_SESSION['auth_user'] ?? null;
                 </div>
                 <div class="metric-box" style="border-left-color:#d97706;">
                     <div class="metric-label">3️⃣ WAITING WO</div>
-                    <div class="metric-val"><?= number_format($dispWaitTot, 0, ',', '.') ?> Customer</div>
+                    <div class="metric-val">
+                        <?= number_format($dispWaitTot, 0, ',', '.') ?> Customer
+                        <?php if (!empty($woBackToSales)): ?>
+                            <span style="font-size:0.9rem; background:#fee2e2; color:#991b1b; padding:2px 9px; border-radius:999px; margin-left:4px; vertical-align:middle;">Back To Sales: <?= count($woBackToSales) ?></span>
+                        <?php endif; ?>
+                    </div>
                     <div class="metric-sub" style="color:#b45309;">
-                        Instalasi = Blank | Back To Sales, READY, Reschedule, Waiting WO
+                        <?php if (!empty($woBackToSales)): ?>
+                            🔄 <b>Back To Sales (<?= count($woBackToSales) ?>):</b>
+                            <?= htmlspecialchars(implode(', ', array_map(fn($x) => $x['id_pelanggan'] . ' (' . $x['customer_name'] . ')', array_slice($woBackToSales, 0, 3)))) ?>
+                            <?= count($woBackToSales) > 3 ? (' (+' . (count($woBackToSales) - 3) . ' lainnya)') : '' ?>
+                        <?php else: ?>
+                            Instalasi = Blank | Back To Sales: 0 | READY, Reschedule, Waiting WO
+                        <?php endif; ?>
                     </div>
                 </div>
             </div>
@@ -2567,6 +3216,51 @@ $authUser = $_SESSION['auth_user'] ?? null;
 
             <div id="wo-tab-wait" class="wo-panel table-wrap" style="max-height:560px; overflow-y:auto;">
                 <?php $renderWoPivotHtml($woWaitingRows, $woWaitCols, false); ?>
+                <div style="margin-top:12px; padding:12px 14px; border-radius:10px; border:1px solid <?= !empty($woBackToSales) ? '#fca5a5' : '#cbd5e1' ?>; background:<?= !empty($woBackToSales) ? '#fef2f2' : '#f8fafc' ?>;">
+                    <b style="color:<?= !empty($woBackToSales) ? '#991b1b' : '#334155' ?>;">🔄 Info ID Pelanggan Status <code>Back To Sales</code> pada 3. WAITING WO (<?= count($woBackToSales) ?> Customer)</b>
+                    <?php if (!empty($woBackToSales)): ?>
+                        <table style="margin-top:8px;">
+                            <thead>
+                                <tr>
+                                    <th class="red-hdr">No</th>
+                                    <th class="red-hdr">ID Pelanggan (Customer No)</th>
+                                    <th class="red-hdr">No Prospect</th>
+                                    <th class="red-hdr">Nama Pelanggan</th>
+                                    <th class="red-hdr">Salesname</th>
+                                    <th class="red-hdr">Sales Leader</th>
+                                    <th class="red-hdr">Created Date</th>
+                                    <th class="red-hdr">Status</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php foreach ($woBackToSales as $bi => $bit): ?>
+                                    <tr>
+                                        <td><?= $bi + 1 ?></td>
+                                        <td style="background:#fee2e2; color:#991b1b;"><b><code><?= htmlspecialchars((string)$bit['id_pelanggan']) ?></code></b></td>
+                                        <td><code><?= htmlspecialchars((string)$bit['prospect_no']) ?></code></td>
+                                        <td class="left"><?= htmlspecialchars((string)$bit['customer_name']) ?></td>
+                                        <td class="left"><?= htmlspecialchars((string)$bit['salesname']) ?></td>
+                                        <td class="left"><?= htmlspecialchars((string)$bit['leader']) ?></td>
+                                        <td><?= htmlspecialchars((string)$bit['created_date']) ?></td>
+                                        <td><span style="background:#fef3c7; color:#92400e; padding:2px 8px; border-radius:999px; font-weight:700; font-size:0.78rem;"><?= htmlspecialchars((string)$bit['status']) ?></span></td>
+                                    </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    <?php else: ?>
+                        <div style="font-size:0.82rem; color:#475569; margin-top:4px;">✅ Tidak ada pelanggan berstatus <b>Back To Sales</b> dengan Instalasi Date kosong pada antrean Waiting WO bulan aktif.</div>
+                    <?php endif; ?>
+                    <?php if (!empty($woBtsSched)): ?>
+                        <details style="margin-top:8px; font-size:0.8rem;">
+                            <summary style="cursor:pointer; color:#92400e; font-weight:700;">⚠️ Catatan: <?= count($woBtsSched) ?> pelanggan Back To Sales di bulan aktif dgn Instalasi Date terisi (di luar hitungan Waiting WO blank)</summary>
+                            <ul style="margin:6px 0 0 18px; padding:0;">
+                                <?php foreach ($woBtsSched as $bsIt): ?>
+                                    <li>ID <code><?= htmlspecialchars((string)$bsIt['id_pelanggan']) ?></code> — <b><?= htmlspecialchars((string)$bsIt['customer_name']) ?></b> (<?= htmlspecialchars((string)$bsIt['salesname']) ?> / <?= htmlspecialchars((string)$bsIt['leader']) ?> | Inst: <?= htmlspecialchars((string)$bsIt['instalasi_date']) ?>)</li>
+                                <?php endforeach; ?>
+                            </ul>
+                        </details>
+                    <?php endif; ?>
+                </div>
             </div>
 
             <div id="wo-tab-gallery" class="wo-panel">
@@ -3476,6 +4170,28 @@ $authUser = $_SESSION['auth_user'] ?? null;
                 botPanels.push(specWoPivotPanel(wSrc, rawW, rawW, '3. WAITING WO (INSTALASI BLANK)', '#92400e', false));
             }
             if (botPanels.length) panelRows.push(botPanels);
+            const btsItems = Array.isArray(ws.back_to_sales_items) ? ws.back_to_sales_items : [];
+            if (btsItems.length) {
+                const btsRows = btsItems.map((it, idx) => [
+                    String(idx + 1),
+                    String(it.id_pelanggan || it.customer_no || '-'),
+                    String(it.prospect_no || '-'),
+                    String(it.customer_name || '-'),
+                    String(it.salesname || '-'),
+                    String(it.leader || '-'),
+                    String(it.created_date || '-'),
+                    String(it.status || 'Back To Sales'),
+                ]);
+                panelRows.push([{
+                    sectionTitle: `🔄 INFO ID PELANGGAN BACK TO SALES PADA 3. WAITING WO (${btsItems.length} Customer)`,
+                    sectionBg: '#991b1b', headBg: '#7f1d1d',
+                    columns: ['NO', 'ID PELANGGAN', 'NO PROSPECT', 'NAMA PELANGGAN', 'SALESNAME', 'SALES LEADER', 'CREATED', 'STATUS'],
+                    rows: btsRows,
+                    align: ['c', 'c', 'c', 'l', 'l', 'l', 'c', 'c'],
+                    rowStyles: btsRows.map((_, i) => ({ bg: i % 2 === 0 ? '#fff7ed' : '#ffffff' })),
+                    cellStyle: (_i, c) => (c === 1 ? { bg: '#fee2e2', fg: '#991b1b', bold: true } : (c === 7 ? { bg: '#fef3c7', fg: '#92400e', bold: true } : null)),
+                }]);
+            }
             if (!panelRows.length) return null;
             let bTot = 0, wTot = 0;
             for (const wr of (ws.leader_summary || [])) {
@@ -3483,9 +4199,12 @@ $authUser = $_SESSION['auth_user'] ?? null;
             }
             const img = await renderCompositePng({
                 title: includeRingkasan ? `MONITORING WO: RINGKASAN, BESOK (${besokRng}) & WAITING WO` : `2. WO BESOK (${besokRng}) & 3. WAITING WO (GABUNGAN)`,
-                subtitle: `WO Besok H+1 (${besokRng}): ${fmtInt(bTot)} Customer  •  Waiting WO (Instalasi Blank | Back To Sales, READY, Reschedule, Waiting WO bln aktif): ${fmtInt(wTot)} Customer`,
+                subtitle: `WO Besok H+1 (${besokRng}): ${fmtInt(bTot)} Customer  •  Waiting WO (Instalasi Blank | Back To Sales: ${btsItems.length}): ${fmtInt(wTot)} Customer`,
                 panelRows,
-                notes: ['Seluruh tabel Besok & Waiting WO digabung dalam 1 lembar Super-HD agar tetap tajam saat di-copy ke WhatsApp.'],
+                notes: [
+                    `Status Back To Sales di Waiting WO: ${btsItems.length} Customer` + (btsItems.length ? ' (ID Pelanggan tercantum pada tabel di atas)' : ' (nihil)'),
+                    'Seluruh tabel Besok & Waiting WO digabung dalam 1 lembar Super-HD agar tetap tajam saat di-copy ke WhatsApp.',
+                ],
             });
             return {
                 fileName: includeRingkasan ? `01C_Monitoring_WO_Gabungan_${ws.today_label}.png` : `02B_WO_BESOK_dan_WAITING_${ws.today_label}.png`,

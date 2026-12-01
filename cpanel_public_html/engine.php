@@ -310,6 +310,143 @@ function xlsx_daftar_sheet(ZipArchive $zip): array
     return $hasil;
 }
 
+/**
+ * Mengurai nama sheet Target bulanan (mis. "DESEMBER'26", "NOVEMBER'26", "AGUTUS'26", "JANUARI'27")
+ * menjadi informasi [sheet, bulan, tahun, total_hari] atau null jika sheet ringkasan/non-target.
+ * @return array{sheet:string,bulan:int,tahun:int,total_hari:int}|null
+ */
+function parse_bulan_sheet_target(string $namaSheet): ?array
+{
+    $up = u_upper(rapatkan_spasi(trim($namaSheet)));
+    if ($up === '') {
+        return null;
+    }
+    foreach (['ACHIEVEMENT', 'SCHEDULE', 'PERFORMANCE', 'NO NAME', 'SHEET'] as $skip) {
+        if (str_starts_with($up, $skip)) {
+            return null;
+        }
+    }
+    $mapBulan = [
+        'JANUARI' => 1, 'JANUARY' => 1, 'JAN' => 1,
+        'FEBRUARI' => 2, 'FEBRUARY' => 2, 'FEB' => 2,
+        'MARET' => 3, 'MARCH' => 3, 'MAR' => 3,
+        'APRIL' => 4, 'APR' => 4,
+        'MEI' => 5, 'MAY' => 5,
+        'JUNI' => 6, 'JUNE' => 6, 'JUN' => 6,
+        'JULI' => 7, 'JULY' => 7, 'JUL' => 7,
+        'AGUSTUS' => 8, 'AGUTUS' => 8, 'AUGUST' => 8, 'AGT' => 8, 'AUG' => 8,
+        'SEPTEMBER' => 9, 'SEPT' => 9, 'SEP' => 9,
+        'OKTOBER' => 10, 'OCTOBER' => 10, 'OKT' => 10, 'OCT' => 10,
+        'NOVEMBER' => 11, 'NOPEMBER' => 11, 'NOV' => 11,
+        'DESEMBER' => 12, 'DECEMBER' => 12, 'DES' => 12, 'DEC' => 12,
+    ];
+    if (!preg_match("/([A-Z]+)\s*['\-]?\s*(\d{2,4})/", $up, $m)) {
+        return null;
+    }
+    $blnKey = $m[1];
+    $thnRaw = (int)$m[2];
+    if (!isset($mapBulan[$blnKey])) {
+        return null;
+    }
+    $bulan = $mapBulan[$blnKey];
+    $tahun = $thnRaw < 100 ? (2000 + $thnRaw) : $thnRaw;
+    return [
+        'sheet' => trim($namaSheet),
+        'bulan' => $bulan,
+        'tahun' => $tahun,
+        'total_hari' => cal_days_in_month_aman($bulan, $tahun),
+    ];
+}
+
+/** @return list<string> Daftar sheet Target bulanan yang valid (diurutkan dari bulan terbaru). */
+function daftar_sheet_target_valid(string $path): array
+{
+    if (!is_file($path)) {
+        return [];
+    }
+    try {
+        $zip = xlsx_buka($path);
+        $sheets = xlsx_daftar_sheet($zip);
+        $zip->close();
+    } catch (Throwable $e) {
+        return [];
+    }
+    $bulanan = [];
+    $lainnya = [];
+    $idx = 0;
+    foreach (array_keys($sheets) as $nama) {
+        $meta = parse_bulan_sheet_target($nama);
+        if ($meta !== null) {
+            $bulanan[] = ['nama' => $nama, 'ym' => ($meta['tahun'] * 100) + $meta['bulan'], 'idx' => $idx];
+        } else {
+            $lainnya[] = $nama;
+        }
+        $idx++;
+    }
+    usort($bulanan, static function ($a, $b) {
+        return [$b['ym'], $b['idx']] <=> [$a['ym'], $a['idx']];
+    });
+    $hasil = array_map(static fn($x) => $x['nama'], $bulanan);
+    return $hasil ?: $lainnya;
+}
+
+/**
+ * Mendeteksi otomatis sheet bulan terbaru di file TARGET PER MONTH.xlsx.
+ * @return array{sheet:string,bulan:int,tahun:int,total_hari:int}|null
+ */
+function deteksi_sheet_target_terbaru(string $path): ?array
+{
+    if (!is_file($path)) {
+        return null;
+    }
+    try {
+        $zip = xlsx_buka($path);
+        $sheets = xlsx_daftar_sheet($zip);
+        $zip->close();
+    } catch (Throwable $e) {
+        return null;
+    }
+    $terbaik = null;
+    $terbaikYm = -1;
+    $terbaikIdx = -1;
+    $idx = 0;
+    foreach (array_keys($sheets) as $nama) {
+        $meta = parse_bulan_sheet_target($nama);
+        if ($meta !== null) {
+            $ym = ($meta['tahun'] * 100) + $meta['bulan'];
+            if ($ym > $terbaikYm || ($ym === $terbaikYm && $idx > $terbaikIdx)) {
+                $terbaikYm = $ym;
+                $terbaikIdx = $idx;
+                $terbaik = $meta;
+            }
+        }
+        $idx++;
+    }
+    return $terbaik;
+}
+
+/** Mengembalikan hari kalender terbesar yang ada di data prospect pada bulan & tahun aktif. */
+function hari_terakhir_bulan_prospect(array $prospect, int $bulan, int $tahun): ?int
+{
+    $maxDay = null;
+    $ymTarget = ($tahun * 100) + $bulan;
+    foreach ($prospect as $r) {
+        foreach ([4, 5, 6] as $col) {
+            if (!isset($r[$col]) || $r[$col] === null) {
+                continue;
+            }
+            $v = (int)$r[$col];
+            if ($v >= 20000101 && intdiv($v, 100) === $ymTarget) {
+                $d = $v % 100;
+                if ($maxDay === null || $d > $maxDay) {
+                    $maxDay = $d;
+                }
+            }
+        }
+    }
+    return $maxDay;
+}
+
 /** @return list<string> */
 function xlsx_shared_strings(ZipArchive $zip): array
 {
@@ -1016,6 +1153,9 @@ function baca_file_prospect(string $path, string $namaTampil): array
             $statusWo,
             $hasCust,
             $amount ?? 0.0,
+            $cnoVal,
+            $pnoVal,
+            $cnameRaw,
         ];
     }
     return ['rows' => $hasil, 'ada_payment' => $iPay !== null, 'ada_created' => $iCreated !== null, 'ada_status' => $iStatus !== null];
@@ -1140,6 +1280,9 @@ const P_INSTALASI = 9;
 const P_STATUS_WO = 10;
 const P_HAS_CUST = 11;
 const P_AMOUNT = 12;
+const P_CUST_NO = 13;
+const P_PROSPECT_NO = 14;
+const P_CUST_NAME = 15;
 
 /**
  * Menormalkan Revenue First Payment bulanan (sebelum PPn 11%) sesuai WS Insentif FP:
@@ -1658,6 +1801,8 @@ function hitung_wo_laporan(array $prospect, int $bulan, int $tahun, int $hariWo)
     $besokStatusTotals = [];
     $waitingMap = [];
     $waitingStatusTotals = [];
+    $backToSalesItems = [];
+    $backToSalesScheduledItems = [];
     $summaryLdr = [];
     $summaryAgent = [];
 
@@ -1670,6 +1815,7 @@ function hitung_wo_laporan(array $prospect, int $bulan, int $tahun, int $hariWo)
             'besok_waiting_wo' => 0,
             'wo_besok' => 0,
             'waiting_wo' => 0,
+            'waiting_back_to_sales' => 0,
         ];
     };
 
@@ -1744,16 +1890,63 @@ function hitung_wo_laporan(array $prospect, int $bulan, int $tahun, int $hariWo)
         }
 
         // 3. WAITING WO (Instalasi Date = blank & Status IN Back To Sales / READY / Reschedule / Waiting WO pd bulan aktif)
+        $extrCustInfo = static function () use ($r, $ldr, $sn, $stCol, $crInt, $instInt): array {
+            $cno = trim((string)($r[P_CUST_NO] ?? ''));
+            $pno = trim((string)($r[P_PROSPECT_NO] ?? ''));
+            $cnm = trim((string)($r[P_CUST_NAME] ?? ''));
+            if (($pno === '' || $cnm === '') && isset($r[8]) && is_string($r[8])) {
+                $rawPk = $r[8];
+                if (str_starts_with($rawPk, 'PK2:')) {
+                    $pts = explode('|', substr($rawPk, 4), 2);
+                    if ($pno === '' && isset($pts[0])) $pno = trim($pts[0]);
+                    if ($cnm === '' && isset($pts[1])) $cnm = trim($pts[1]);
+                } elseif (str_starts_with($rawPk, 'PKC:')) {
+                    $pts = explode('|', substr($rawPk, 4), 2);
+                    if ($pno === '' && isset($pts[0])) $pno = trim($pts[0]);
+                    if ($cno === '' && isset($pts[1])) $cno = trim($pts[1]);
+                }
+            }
+            $fmtYmd = static function (?int $v): string {
+                if ($v === null || $v < 20000101) return '-';
+                return sprintf('%04d-%02d-%02d', intdiv($v, 10000), intdiv($v % 10000, 100), $v % 100);
+            };
+            return [
+                'customer_no' => $cno !== '' ? $cno : '-',
+                'prospect_no' => $pno !== '' ? $pno : '-',
+                'id_pelanggan' => $cno !== '' ? $cno : ($pno !== '' ? 'Prospect #' . $pno : '-'),
+                'customer_name' => $cnm !== '' ? $cnm : '-',
+                'salesname' => $sn,
+                'leader' => $ldr,
+                'created_date' => $fmtYmd($crInt),
+                'instalasi_date' => $fmtYmd($instInt),
+                'status' => $stCol,
+            ];
+        };
+
+        $crYm = $crInt !== null ? intdiv($crInt, 100) : null;
         if ($instInt === null && in_array($stLow, ['back to sales', 'ready', 'reschedule', 'waiting wo'], true)) {
-            $crYm = $crInt !== null ? intdiv($crInt, 100) : null;
             if ($crYm === null || $crYm === $blnTahunAktif) {
                 $addPivot($waitingMap, $waitingStatusTotals, $ldr, $sn, $stCol);
                 $ensureSummary();
                 $summaryLdr[$ldr]['waiting_wo']++;
                 $summaryAgent[$ldr][$sn]['waiting_wo']++;
+                if ($stLow === 'back to sales') {
+                    $summaryLdr[$ldr]['waiting_back_to_sales']++;
+                    $summaryAgent[$ldr][$sn]['waiting_back_to_sales']++;
+                    $backToSalesItems[] = $extrCustInfo();
+                }
             }
+        } elseif ($stLow === 'back to sales' && ($crYm === $blnTahunAktif || ($instInt !== null && intdiv($instInt, 100) === $blnTahunAktif))) {
+            $backToSalesScheduledItems[] = $extrCustInfo();
         }
     }
+
+    $sortBts = static function ($a, $b) {
+        return [$a['leader'], $a['salesname'], $a['customer_name'], $a['id_pelanggan']]
+            <=> [$b['leader'], $b['salesname'], $b['customer_name'], $b['id_pelanggan']];
+    };
+    usort($backToSalesItems, $sortBts);
+    usort($backToSalesScheduledItems, $sortBts);
 
     ksort($todayOtherStatuses, SORT_NATURAL | SORT_FLAG_CASE);
     $todayPivot = susun_pivot_wo_status($todayMap, $todayStatusTotals);
@@ -1767,6 +1960,7 @@ function hitung_wo_laporan(array $prospect, int $bulan, int $tahun, int $hariWo)
     $gtBesokWait = 0;
     $gtBesokTot = 0;
     $gtWaitTot = 0;
+    $gtWaitBts = 0;
 
     $sumLeaders = array_keys($summaryLdr);
     usort($sumLeaders, 'strnatcasecmp');
@@ -1782,6 +1976,7 @@ function hitung_wo_laporan(array $prospect, int $bulan, int $tahun, int $hariWo)
         $gtBesokWait += (int)$rowS['besok_waiting_wo'];
         $gtBesokTot += (int)$rowS['wo_besok'];
         $gtWaitTot += (int)$rowS['waiting_wo'];
+        $gtWaitBts += (int)($rowS['waiting_back_to_sales'] ?? 0);
     }
     if ($leaderSummaryRows) {
         $leaderSummaryRows[] = [
@@ -1793,6 +1988,7 @@ function hitung_wo_laporan(array $prospect, int $bulan, int $tahun, int $hariWo)
             'besok_waiting_wo' => $gtBesokWait,
             'wo_besok' => $gtBesokTot,
             'waiting_wo' => $gtWaitTot,
+            'waiting_back_to_sales' => $gtWaitBts,
             'is_grand_total' => true,
         ];
     }
@@ -1808,7 +2004,7 @@ function hitung_wo_laporan(array $prospect, int $bulan, int $tahun, int $hariWo)
     }
 
     return [
-        'calc_version' => 5,
+        'calc_version' => 6,
         'day' => $hariValid,
         'today_label' => $todayLabel,
         'besok_label' => $besokLabel,
@@ -1835,6 +2031,9 @@ function hitung_wo_laporan(array $prospect, int $bulan, int $tahun, int $hariWo)
         'waiting_wo_rows' => $waitingPivot['rows'],
         'waiting_wo_total' => $waitingPivot['grand_total'],
         'waiting_wo_breakdown' => $waitingPivot['status_totals'],
+        'back_to_sales_items' => $backToSalesItems,
+        'back_to_sales_total' => count($backToSalesItems),
+        'back_to_sales_scheduled_items' => $backToSalesScheduledItems,
         'leader_summary' => $leaderSummaryRows,
         'agent_summary' => $agentSummaryRows,
     ];
@@ -1853,27 +2052,50 @@ function proses_data(array $o): array
     @ini_set('memory_limit', '768M');
     @set_time_limit(300);
 
-    $bulanLalu = (int)$o['bulan_lalu'];
-    $bulanIni = (int)$o['bulan_ini'];
-    $tahun = (int)$o['tahun'];
-    $totalHari = (int)$o['total_hari'];
-    $hari = (int)$o['hari_berjalan'];
-    $hariHarian = isset($o['hari_harian']) ? (int)$o['hari_harian'] : $hari;
-    $hariWo = isset($o['hari_wo']) ? (int)$o['hari_wo'] : $hariHarian;
+    $sheetDiminta = trim((string)($o['sheet'] ?? ''));
+    if ($sheetDiminta === '' || u_upper($sheetDiminta) === 'AUTO') {
+        $detAuto = deteksi_sheet_target_terbaru((string)$o['target_path']);
+        if ($detAuto === null) {
+            throw new RuntimeException('Tidak dapat mendeteksi sheet Target bulanan secara otomatis.');
+        }
+        $sheetDiminta = $detAuto['sheet'];
+    }
+    $metaSheet = parse_bulan_sheet_target($sheetDiminta);
+
+    $bulanIni = (int)($o['bulan_ini'] ?? ($metaSheet['bulan'] ?? 12));
+    $tahun = (int)($o['tahun'] ?? ($metaSheet['tahun'] ?? 2026));
+    if (!empty($o['sync_bulan_dari_sheet']) && $metaSheet !== null) {
+        $bulanIni = $metaSheet['bulan'];
+        $tahun = $metaSheet['tahun'];
+    }
+    $bulanLalu = isset($o['bulan_lalu']) ? (int)$o['bulan_lalu'] : ($bulanIni === 1 ? 12 : $bulanIni - 1);
+    if (!empty($o['sync_bulan_dari_sheet'])) {
+        $bulanLalu = $bulanIni === 1 ? 12 : ($bulanIni - 1);
+    }
+    $hariDlmBulan = (int)cal_days_in_month_aman($bulanIni, $tahun);
+    $totalHari = (int)($o['total_hari'] ?? $hariDlmBulan);
+    if (!empty($o['sync_bulan_dari_sheet'])) {
+        $totalHari = $hariDlmBulan;
+    }
+
+    $hari = max(1, min($hariDlmBulan, (int)$o['hari_berjalan']));
+    $hariHarian = isset($o['hari_harian']) ? max(1, min($hariDlmBulan, (int)$o['hari_harian'])) : $hari;
+    $hariWo = isset($o['hari_wo']) ? max(1, min($hariDlmBulan, (int)$o['hari_wo'])) : $hariHarian;
     $rasio = (float)$o['rasio_paid'];
 
     $sisaHari = max(1, $totalHari - $hari);
     $sisaMinggu = max(1, (int)ceil($sisaHari / 7.0));
     $targetMtd = round_excel(($hari / (float)max(1, $totalHari)) * 100.0);
 
-    $hariDlmBulan = (int)cal_days_in_month_aman($bulanIni, $tahun);
     $tglAcuan = new DateTimeImmutable(sprintf('%04d-%02d-%02d', $tahun, $bulanIni, min($hari, $hariDlmBulan)));
 
     // 1. Target
-    $target = baca_data_target($o['target_path'], $o['sheet'], $tglAcuan);
+    $target = baca_data_target($o['target_path'], $sheetDiminta, $tglAcuan);
     if (!$target) {
-        throw new RuntimeException('Tidak ada data agen yang terbaca dari sheet "' . $o['sheet'] . '" pada file Target. Pastikan sheet berisi blok "TEAM ... NAMA" dan nama sheet sudah benar.');
+        throw new RuntimeException('Tidak ada data agen yang terbaca dari sheet "' . $sheetDiminta . '" pada file Target. Pastikan sheet berisi blok "TEAM ... NAMA" dan nama sheet sudah benar.');
     }
+    $targetSheets = daftar_sheet_target_valid((string)$o['target_path']);
+    $o['sheet'] = $sheetDiminta;
 
     // 2. Prospect (bersihkan duplikat pool awal + perbarui bulan penuh/baris terbaru tanpa duplikat)
     $poolByKey = [];
@@ -1920,7 +2142,8 @@ function proses_data(array $o): array
     }
 
     // 3. Filter MTD
-    $mtdLalu = filter_mtd($prospect, P_ACTIVE, $bulanLalu, $tahun, $hari, true, null);
+    $tahunLalu = ($bulanLalu > $bulanIni) ? ($tahun - 1) : $tahun;
+    $mtdLalu = filter_mtd($prospect, P_ACTIVE, $bulanLalu, $tahunLalu, $hari, true, null);
     $mtdIni = filter_mtd($prospect, P_ACTIVE, $bulanIni, $tahun, $hari, true, null);
     $mtdPaid = filter_mtd($prospect, P_PAYMENT, $bulanIni, $tahun, $hari, false, true);
     $mtdSo = filter_mtd($prospect, P_CREATED, $bulanIni, $tahun, $hari, false, null);
@@ -1971,9 +2194,16 @@ function proses_data(array $o): array
     $totNov = array_sum(array_column($mtdRows, 'sa_nov'));
     $mtdRows[] = ['leader' => 'Total', 'sa_oct' => (int)$totOct, 'sa_nov' => (int)$totNov, 'gap_sa' => (int)($totNov - $totOct)];
 
-    // 5. Agregasi per agen
+    // 5. Agregasi per agen (peta nama hanya dari data bulan berjalan agar nama bulan lalu tidak menimpa perubahan bulan baru)
     $peta = [];
+    $ymAktifPeta = ($tahun * 100) + $bulanIni;
     foreach ($prospect as $r) {
+        $crP = isset($r[P_CREATED]) && $r[P_CREATED] !== null ? intdiv((int)$r[P_CREATED], 100) : 0;
+        $acP = isset($r[P_ACTIVE]) && $r[P_ACTIVE] !== null ? intdiv((int)$r[P_ACTIVE], 100) : 0;
+        $pyP = isset($r[P_PAYMENT]) && $r[P_PAYMENT] !== null ? intdiv((int)$r[P_PAYMENT], 100) : 0;
+        if ($crP !== $ymAktifPeta && $acP !== $ymAktifPeta && $pyP !== $ymAktifPeta) {
+            continue;
+        }
         $kunci = normalisasi_nama_agen($r[P_SLS]);
         if (in_array($kunci, ['', 'NAN', 'NONE', 'TOTAL', '-'], true)) {
             continue;
@@ -2187,7 +2417,7 @@ function proses_data(array $o): array
 
     $namaBln = NAMA_BULAN_TAMPIL[$bulanIni] ?? 'Nov';
     return [
-        'calc_engine_version' => 8,
+        'calc_engine_version' => 9,
         'periode_label' => $hari . '-' . $namaBln . '-' . $tahun,
         'hari_berjalan' => $hari,
         'total_hari' => $totalHari,
@@ -2202,6 +2432,7 @@ function proses_data(array $o): array
         'daily_prod_day' => $dailyProd['day'],
         'daily_prod_rows' => $dailyProd['rows'],
         'tanggal_tersedia' => $tglTersedia,
+        'target_sheets' => $targetSheets,
         'wo_summary' => $woSummary,
         'params' => [
             'sheet' => $o['sheet'],

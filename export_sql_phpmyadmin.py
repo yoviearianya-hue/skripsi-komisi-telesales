@@ -199,17 +199,50 @@ def generate_sql_files() -> None:
                 "  `besok_waiting_wo` int(11) NOT NULL DEFAULT 0,",
                 "  `wo_besok` int(11) NOT NULL DEFAULT 0,",
                 "  `waiting_wo` int(11) NOT NULL DEFAULT 0,",
+                "  `waiting_back_to_sales` int(11) NOT NULL DEFAULT 0,",
                 "  PRIMARY KEY (`id`)",
                 ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
                 "",
-                "INSERT INTO `rekap_wo_monitoring` (`tgl_wo_today`, `tgl_wo_besok`, `sales_leader`, `today_sa`, `today_on_installation`, `today_total`, `besok_on_installation`, `besok_waiting_wo`, `wo_besok`, `waiting_wo`) VALUES",
+                "INSERT INTO `rekap_wo_monitoring` (`tgl_wo_today`, `tgl_wo_besok`, `sales_leader`, `today_sa`, `today_on_installation`, `today_total`, `besok_on_installation`, `besok_waiting_wo`, `wo_besok`, `waiting_wo`, `waiting_back_to_sales`) VALUES",
             ]
         )
         val_wo = [
-            f"({sql_str(wo_t_lbl)}, {sql_str(wo_b_lbl)}, {sql_str(r['leader'])}, {sql_num(r.get('today_sa', 0))}, {sql_num(r['today_on_installation'])}, {sql_num(r['today_total'])}, {sql_num(r.get('besok_on_installation', 0))}, {sql_num(r.get('besok_waiting_wo', 0))}, {sql_num(r['wo_besok'])}, {sql_num(r['waiting_wo'])})"
+            f"({sql_str(wo_t_lbl)}, {sql_str(wo_b_lbl)}, {sql_str(r['leader'])}, {sql_num(r.get('today_sa', 0))}, {sql_num(r['today_on_installation'])}, {sql_num(r['today_total'])}, {sql_num(r.get('besok_on_installation', 0))}, {sql_num(r.get('besok_waiting_wo', 0))}, {sql_num(r['wo_besok'])}, {sql_num(r['waiting_wo'])}, {sql_num(r.get('waiting_back_to_sales', 0))})"
             for r in wo_sum_rows
         ]
         lines.append(",\n".join(val_wo) + ";\n")
+
+    bts_rows_sql = list(wo_summary.get("back_to_sales_items", []))
+    lines.extend(
+        [
+            "-- ----------------------------------------------------------------------------",
+            "-- 2D. TABEL: wo_back_to_sales_detail (ID Pelanggan Back To Sales di Waiting WO)",
+            "-- ----------------------------------------------------------------------------",
+            "DROP TABLE IF EXISTS `wo_back_to_sales_detail`;",
+            "CREATE TABLE `wo_back_to_sales_detail` (",
+            "  `id` int(11) NOT NULL AUTO_INCREMENT,",
+            "  `id_pelanggan` varchar(60) NOT NULL,",
+            "  `no_prospect` varchar(60) NOT NULL,",
+            "  `customer_name` varchar(180) NOT NULL,",
+            "  `sales_name` varchar(120) NOT NULL,",
+            "  `sales_leader` varchar(120) NOT NULL,",
+            "  `created_date` varchar(30) DEFAULT NULL,",
+            "  `status` varchar(40) NOT NULL DEFAULT 'Back To Sales',",
+            "  PRIMARY KEY (`id`)",
+            ") ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;",
+            "",
+        ]
+    )
+    if bts_rows_sql:
+        val_bts = [
+            f"({sql_str(it.get('id_pelanggan', '-'))}, {sql_str(it.get('prospect_no', '-'))}, {sql_str(it.get('customer_name', '-'))}, {sql_str(it.get('salesname', '-'))}, {sql_str(it.get('leader', '-'))}, {sql_str(it.get('created_date', '-'))}, {sql_str(it.get('status', 'Back To Sales'))})"
+            for it in bts_rows_sql
+        ]
+        lines.append(
+            "INSERT INTO `wo_back_to_sales_detail` (`id_pelanggan`, `no_prospect`, `customer_name`, `sales_name`, `sales_leader`, `created_date`, `status`) VALUES\n"
+            + ",\n".join(val_bts)
+            + ";\n"
+        )
 
     lines.extend(
         [

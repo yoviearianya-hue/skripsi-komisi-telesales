@@ -914,6 +914,42 @@ def buat_gambar_ringkasan_eksekutif(
     )
 
 
+def _spec_back_to_sales_waiting(items: list[dict]) -> dict:
+    """Panel Info ID Pelanggan dengan Status `Back To Sales` pada 3. WAITING WO."""
+    baris = []
+    gaya = []
+    for no, it in enumerate(items, start=1):
+        baris.append([
+            str(no),
+            str(it.get("id_pelanggan", it.get("customer_no", "-")) or "-"),
+            str(it.get("prospect_no", "-") or "-"),
+            str(it.get("customer_name", "-") or "-"),
+            str(it.get("salesname", "-") or "-"),
+            str(it.get("leader", "-") or "-"),
+            str(it.get("created_date", "-") or "-"),
+            str(it.get("status", "Back To Sales") or "Back To Sales"),
+        ])
+        gaya.append({"bg": "#fff7ed"} if no % 2 == 1 else {"bg": "#ffffff"})
+
+    def gaya_sel(_i: int, c: int, _t: str) -> dict | None:
+        if c == 1:
+            return {"bg": "#fee2e2", "fg": "#991b1b", "bold": True}
+        if c == 7:
+            return {"bg": "#fef3c7", "fg": "#92400e", "bold": True}
+        return None
+
+    return {
+        "section_title": f"🔄 INFO ID PELANGGAN BACK TO SALES PADA 3. WAITING WO ({len(items)} Customer)",
+        "section_bg": "#991b1b",
+        "head_bg": "#7f1d1d",
+        "columns": ["NO", "ID PELANGGAN", "NO PROSPECT", "NAMA PELANGGAN", "SALESNAME", "SALES LEADER", "CREATED DATE", "STATUS"],
+        "rows": baris,
+        "align": ["c", "c", "c", "l", "l", "l", "c", "c"],
+        "row_styles": gaya,
+        "cell_style": gaya_sel,
+    }
+
+
 def buat_gambar_wo_today_detail(wo_summary: dict) -> bytes:
     """Merender Pivot 1. WO TODAY ke layout multi-kolom (2-3 kolom sejajar) agar Super-HD & tajam di WA."""
     today_lbl = str(wo_summary.get("today_label", ""))
@@ -931,6 +967,7 @@ def buat_gambar_wo_today_detail(wo_summary: dict) -> bytes:
             "#002060", rename_active=True,
         )
         for idx, sl in enumerate(slices)
+        if sl
     ]
     tot = wo_summary.get("wo_today_totals") or {}
     oth = wo_summary.get("wo_today_other_statuses") or {}
@@ -946,7 +983,7 @@ def buat_gambar_wo_today_detail(wo_summary: dict) -> bytes:
 
 
 def buat_gambar_wo_besok_waiting(wo_summary: dict, include_ringkasan: bool = False) -> bytes:
-    """Menggabungkan Ringkasan WO (opsional) + 2. WO BESOK + 3. WAITING WO ke 1 gambar Super-HD."""
+    """Menggabungkan Ringkasan WO (opsional) + 2. WO BESOK + 3. WAITING WO (+ ID Back To Sales) ke 1 gambar Super-HD."""
     today_lbl = str(wo_summary.get("today_label", ""))
     besok_lbl = str(wo_summary.get("besok_label", ""))
     panel_rows: list[list[dict]] = []
@@ -975,15 +1012,25 @@ def buat_gambar_wo_besok_waiting(wo_summary: dict, include_ringkasan: bool = Fal
     if bot_panels:
         panel_rows.append(bot_panels)
 
+    bts_items = list(wo_summary.get("back_to_sales_items") or [])
+    if bts_items:
+        panel_rows.append([_spec_back_to_sales_waiting(bts_items)])
+
     bsk_tot = int(wo_summary.get("wo_besok_total", 0))
     wait_tot = int(wo_summary.get("waiting_wo_total", 0))
+    bts_tot = len(bts_items)
     waktu = datetime.datetime.now().strftime("%d-%m-%Y %H:%M")
     judul = f"MONITORING WO: RINGKASAN, BESOK ({besok_lbl}) & WAITING WO" if include_ringkasan else f"2. WO BESOK ({besok_lbl}) & 3. WAITING WO (GABUNGAN)"
+    catatan_list = [
+        f"Status Back To Sales di Waiting WO: {bts_tot} Customer"
+        + (" (ID Pelanggan tercantum di tabel di atas)" if bts_tot > 0 else " (nihil)"),
+        f"Seluruh tabel Besok & Waiting WO digabung dalam 1 lembar Super-HD agar tetap tajam di WhatsApp & Telegram | {waktu}",
+    ]
     return render_komposit_png(
         judul=judul,
-        sub_judul=f"WO Besok H+1 ({besok_lbl}): {bsk_tot} Customer  •  Waiting WO (Instalasi Blank, Status Back To Sales/READY/Reschedule/Waiting WO bln aktif): {wait_tot} Customer",
+        sub_judul=f"WO Besok H+1 ({besok_lbl}): {bsk_tot} Customer  •  Waiting WO (Instalasi Blank | Back To Sales: {bts_tot}): {wait_tot} Customer",
         panel_rows=panel_rows,
-        catatan=[f"Seluruh tabel Besok & Waiting WO digabung dalam 1 lembar Super-HD agar tetap tajam di WhatsApp & Telegram | {waktu}"],
+        catatan=catatan_list,
         hd_scale=1.25,
     )
 

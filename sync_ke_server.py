@@ -4,7 +4,7 @@ Anda memperbarui file TARGET PER MONTH.xlsx atau list_prospect *.xls di folder l
 
 Contoh pakai:
     python sync_ke_server.py --user sa_yovi_2026
-    python sync_ke_server.py --user sa_yovi_2026 --hari 16 --hari-harian 16
+    python sync_ke_server.py --user sa_yovi_2026 --sheet DESEMBER'26 --hari 1 --hari-harian 1
 """
 
 import argparse
@@ -24,13 +24,13 @@ def sync_files_ke_server(
     api_pass: str,
     target_path: str | None = None,
     prospect_paths: list[str] | None = None,
-    sheet_name: str = "NOVEMBER'26",
-    bulan_lalu: int = 10,
-    bulan_ini: int = 11,
+    sheet_name: str = "AUTO",
+    bulan_lalu: int = 11,
+    bulan_ini: int = 12,
     tahun: int = 2026,
-    total_hari: int = 30,
-    hari_berjalan: int = 24,
-    hari_harian: int = 24,
+    total_hari: int = 31,
+    hari_berjalan: int = 1,
+    hari_harian: int = 1,
     hari_wo: int | None = None,
     rasio_paid: float = 1.25,
     mode_prospect: str = "merge",
@@ -97,21 +97,24 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Sync langsung ke laporantelesalesoxygen.my.id")
     parser.add_argument("--url", default=URL_SERVER_DEFAULT)
     parser.add_argument("--user", default="sa_yovi_2026")
-    parser.add_argument("--sheet", default="NOVEMBER'26")
-    parser.add_argument("--bulan-lalu", type=int, default=10)
-    parser.add_argument("--bulan-ini", type=int, default=11)
+    parser.add_argument("--sheet", default="AUTO")
+    parser.add_argument("--bulan-lalu", type=int, default=11)
+    parser.add_argument("--bulan-ini", type=int, default=12)
     parser.add_argument("--tahun", type=int, default=2026)
-    parser.add_argument("--total-hari", type=int, default=30)
-    parser.add_argument("--hari", type=int, default=24)
-    parser.add_argument("--hari-harian", type=int, default=24)
-    parser.add_argument("--hari-wo", type=int, default=24)
+    parser.add_argument("--total-hari", type=int, default=31)
+    parser.add_argument("--hari", type=int, default=1)
+    parser.add_argument("--hari-harian", type=int, default=1)
+    parser.add_argument("--hari-wo", type=int, default=1)
     parser.add_argument("--rasio", type=float, default=1.25)
     parser.add_argument("--mode", choices=["merge", "replace"], default="merge")
     parser.add_argument("--target", default=os.path.join(FOLDER_PROYEK, "TARGET PER MONTH.xlsx"))
     parser.add_argument(
         "--prospect",
         nargs="*",
-        default=[os.path.join(FOLDER_PROYEK, "list_prospect November.xlsx")],
+        default=[
+            os.path.join(FOLDER_PROYEK, "list_prospect November.xlsx"),
+            os.path.join(FOLDER_PROYEK, "list_prospect Desember.xls"),
+        ],
     )
     args = parser.parse_args()
 

@@ -1,10 +1,12 @@
 import calendar
 import datetime
+import hashlib
 import io
 import json
 import math
 import os
 import re
+import uuid
 import numpy as np
 import pandas as pd
 import requests
@@ -17,13 +19,22 @@ from gambar_laporan import (
 )
 from security_firewall import (
     MAKS_GAGAL_LOGIN,
+    baca_laporan_dual_login_leader,
     baca_log_keamanan_terbaru,
+    bersihkan_laporan_dual_login_leader,
     catat_gagal_login,
+    catat_logout_leader_py,
     cek_status_lockout,
+    daftar_kunci_perangkat_leader,
     decrypt_vault,
+    hapus_leader_role,
     muat_config_roles,
+    periksa_dan_ikat_perangkat_leader,
     periksa_input_waf,
     reset_gagal_login,
+    reset_kunci_perangkat_leader,
+    sinkronkan_roles_dari_df_target,
+    tambah_atau_update_leader_role,
     username_super_admin,
     verifikasi_peran_non_admin,
     verifikasi_super_admin,
@@ -258,6 +269,7 @@ DEFAULT_PROSPECT_FILES = [
     os.path.join(FOLDER_PROYEK, "list_prospect September.xlsx"),
     os.path.join(FOLDER_PROYEK, "list_prospect Oktober.xlsx"),
     os.path.join(FOLDER_PROYEK, "list_prospect November.xlsx"),
+    os.path.join(FOLDER_PROYEK, "list_prospect Desember.xls"),
 ]
 
 
@@ -566,10 +578,74 @@ def baca_file_prospect_html(sumber_file) -> pd.DataFrame:
     return df
 
 
+_MAP_BULAN_SHEET = {
+    "JANUARI": 1, "JANUARY": 1, "JAN": 1,
+    "FEBRUARI": 2, "FEBRUARY": 2, "FEB": 2,
+    "MARET": 3, "MARCH": 3, "MAR": 3,
+    "APRIL": 4, "APR": 4,
+    "MEI": 5, "MAY": 5,
+    "JUNI": 6, "JUNE": 6, "JUN": 6,
+    "JULI": 7, "JULY": 7, "JUL": 7,
+    "AGUSTUS": 8, "AGUTUS": 8, "AUGUST": 8, "AGT": 8, "AUG": 8,
+    "SEPTEMBER": 9, "SEPT": 9, "SEP": 9,
+    "OKTOBER": 10, "OCTOBER": 10, "OKT": 10, "OCT": 10,
+    "NOVEMBER": 11, "NOPEMBER": 11, "NOV": 11,
+    "DESEMBER": 12, "DECEMBER": 12, "DES": 12, "DEC": 12,
+}
+
+
+def parse_bulan_sheet_target_py(nama_sheet: str) -> dict | None:
+    """Mengurai nama sheet Target bulanan (mis. DESEMBER'26 -> bulan=12, tahun=2026, total_hari=31)."""
+    up = re.sub(r"\s+", " ", str(nama_sheet or "").strip()).upper()
+    if not up:
+        return None
+    for skip in ("ACHIEVEMENT", "SCHEDULE", "PERFORMANCE", "NO NAME", "SHEET"):
+        if up.startswith(skip):
+            return None
+    m = re.search(r"([A-Z]+)\s*['\-]?\s*(\d{2,4})", up)
+    if not m or m.group(1) not in _MAP_BULAN_SHEET:
+        return None
+    bulan = _MAP_BULAN_SHEET[m.group(1)]
+    thn_raw = int(m.group(2))
+    tahun = (2000 + thn_raw) if thn_raw < 100 else thn_raw
+    return {
+        "sheet": str(nama_sheet).strip(),
+        "bulan": bulan,
+        "tahun": tahun,
+        "total_hari": calendar.monthrange(tahun, bulan)[1],
+    }
+
+
+def deteksi_sheet_target_terbaru_py(sumber_target) -> dict | None:
+    """Mendeteksi otomatis sheet Target bulan terbaru pada workbook .xlsx."""
+    try:
+        import openpyxl
+
+        if not isinstance(sumber_target, str):
+            sumber_target.seek(0)
+        wb = openpyxl.load_workbook(sumber_target, read_only=True, data_only=True)
+        sheets = list(wb.sheetnames)
+        wb.close()
+        if not isinstance(sumber_target, str):
+            sumber_target.seek(0)
+    except Exception:
+        return None
+    terbaik = None
+    terbaik_key = (-1, -1)
+    for idx, nm in enumerate(sheets):
+        meta = parse_bulan_sheet_target_py(nm)
+        if meta is not None:
+            key = (meta["tahun"] * 100 + meta["bulan"], idx)
+            if key > terbaik_key:
+                terbaik_key = key
+                terbaik = meta
+    return terbaik
+
+
 def baca_data_target_excel(
     sumber_target,
-    nama_sheet: str = "NOVEMBER'26",
-    tgl_acuan: datetime.date = datetime.date(2026, 11, 8),
+    nama_sheet: str = "DESEMBER'26",
+    tgl_acuan: datetime.date = datetime.date(2026, 12, 1),
 ) -> pd.DataFrame:
     """Membaca Data Target dari file TARGET PER MONTH.xlsx:
 
@@ -1327,7 +1403,7 @@ def hitung_wo_laporan_py(
     besok_lbl = f"{tgl_besok.day}-{NAMA_BULAN_TAMPIL.get(tgl_besok.month, 'Nov')}-{str(tgl_besok.year)[-2:]}"
 
     kosong = {
-        "calc_version": 5,
+        "calc_version": 6,
         "day": tgl_wo.day,
         "today_label": today_lbl,
         "besok_label": besok_lbl,
@@ -1343,6 +1419,9 @@ def hitung_wo_laporan_py(
         "waiting_wo_rows": [],
         "waiting_wo_total": 0,
         "waiting_wo_breakdown": {},
+        "back_to_sales_items": [],
+        "back_to_sales_total": 0,
+        "back_to_sales_scheduled_items": [],
         "leader_summary": [],
         "agent_summary": [],
     }
@@ -1368,6 +1447,7 @@ def hitung_wo_laporan_py(
             "besok_waiting_wo": 0,
             "wo_besok": 0,
             "waiting_wo": 0,
+            "waiting_back_to_sales": 0,
         }
 
     today_map: dict[str, dict[str, dict]] = {}
@@ -1377,6 +1457,8 @@ def hitung_wo_laporan_py(
     besok_status_totals: dict[str, int] = {}
     waiting_map: dict[str, dict[str, dict]] = {}
     waiting_status_totals: dict[str, int] = {}
+    back_to_sales_items: list[dict] = []
+    back_to_sales_scheduled: list[dict] = []
     summary_ldr: dict[str, dict] = {}
     summary_agent: dict[str, dict[str, dict]] = {}
 
@@ -1448,13 +1530,42 @@ def hitung_wo_laporan_py(
                 sag["besok_waiting_wo"] += 1
 
         # 3. WAITING WO (Instalasi Date == blank & Status IN Back To Sales / READY / Reschedule / Waiting WO pd bulan aktif)
+        def _cust_info_py() -> dict:
+            cno_r = row.get("Customer No", "")
+            pno_r = row.get("Prospect No", "")
+            cno_s = "" if pd.isna(cno_r) else re.sub(r"\.0+$", "", str(cno_r).strip())
+            pno_s = "" if pd.isna(pno_r) else re.sub(r"\.0+$", "", str(pno_r).strip())
+            cnm_r = row.get("Customer Name", "")
+            cnm_s = "" if pd.isna(cnm_r) else str(cnm_r).strip()
+            return {
+                "customer_no": cno_s or "-",
+                "prospect_no": pno_s or "-",
+                "id_pelanggan": cno_s or (f"Prospect #{pno_s}" if pno_s else "-"),
+                "customer_name": cnm_s or "-",
+                "salesname": sn,
+                "leader": ldr,
+                "created_date": d_cr.strftime("%Y-%m-%d") if d_cr else "-",
+                "instalasi_date": d_inst.strftime("%Y-%m-%d") if d_inst else "-",
+                "status": st_col,
+            }
+
+        cr_ym = (d_cr.year * 100 + d_cr.month) if d_cr else None
+        inst_ym = (d_inst.year * 100 + d_inst.month) if d_inst else None
         if d_inst is None and st_low in ("back to sales", "ready", "reschedule", "waiting wo"):
-            cr_ym = (d_cr.year * 100 + d_cr.month) if d_cr else None
             if cr_ym is None or cr_ym == bln_aktif_ym:
                 _add_pv(waiting_map, waiting_status_totals, ldr, sn, st_col)
                 sm, sag = _ens()
                 sm["waiting_wo"] += 1
                 sag["waiting_wo"] += 1
+                if st_low == "back to sales":
+                    sm["waiting_back_to_sales"] += 1
+                    sag["waiting_back_to_sales"] += 1
+                    back_to_sales_items.append(_cust_info_py())
+        elif st_low == "back to sales" and (cr_ym == bln_aktif_ym or inst_ym == bln_aktif_ym):
+            back_to_sales_scheduled.append(_cust_info_py())
+
+    back_to_sales_items.sort(key=lambda x: (x["leader"].lower(), x["salesname"].lower(), x["customer_name"].lower(), x["id_pelanggan"]))
+    back_to_sales_scheduled.sort(key=lambda x: (x["leader"].lower(), x["salesname"].lower(), x["customer_name"].lower(), x["id_pelanggan"]))
 
     today_other_sorted = {k: today_other_statuses[k] for k in sorted(today_other_statuses.keys(), key=lambda s: s.lower())}
     today_cols, today_rows, gt_today_tot, today_st_sorted = _susun_pivot_wo_status_py(today_map, today_status_totals)
@@ -1469,6 +1580,7 @@ def hitung_wo_laporan_py(
     gt_today_on = sum(int(r["today_on_installation"]) for r in summary_rows)
     gt_besok_on = sum(int(r["besok_on_installation"]) for r in summary_rows)
     gt_besok_wait = sum(int(r["besok_waiting_wo"]) for r in summary_rows)
+    gt_wait_bts = sum(int(r.get("waiting_back_to_sales", 0)) for r in summary_rows)
     if summary_rows:
         summary_rows.append(
             {
@@ -1480,6 +1592,7 @@ def hitung_wo_laporan_py(
                 "besok_waiting_wo": gt_besok_wait,
                 "wo_besok": gt_besok_tot,
                 "waiting_wo": gt_wait_tot,
+                "waiting_back_to_sales": gt_wait_bts,
                 "is_grand_total": True,
             }
         )
@@ -1491,7 +1604,7 @@ def hitung_wo_laporan_py(
             agent_summary_rows.append(ag_b[sn_s])
 
     return {
-        "calc_version": 5,
+        "calc_version": 6,
         "day": tgl_wo.day,
         "today_label": today_lbl,
         "besok_label": besok_lbl,
@@ -1517,6 +1630,9 @@ def hitung_wo_laporan_py(
         "waiting_wo_rows": waiting_rows,
         "waiting_wo_total": gt_wait_tot,
         "waiting_wo_breakdown": waiting_st_sorted,
+        "back_to_sales_items": back_to_sales_items,
+        "back_to_sales_total": len(back_to_sales_items),
+        "back_to_sales_scheduled_items": back_to_sales_scheduled,
         "leader_summary": summary_rows,
         "agent_summary": agent_summary_rows,
     }
@@ -1571,8 +1687,34 @@ def verifikasi_login_kredensial(
     return None
 
 
+def _ambil_identitas_perangkat_streamlit() -> tuple[str, str, str, str]:
+    """Mengambil (client_ip, device_token, ua_hash, session_id) secara stabil di Streamlit."""
+    ip_addr = "127.0.0.1"
+    ua_str = ""
+    try:
+        ctx = getattr(st, "context", None)
+        if ctx is not None:
+            raw_ip = getattr(ctx, "ip_address", None)
+            if raw_ip:
+                ip_addr = str(raw_ip)
+            hdrs = getattr(ctx, "headers", None) or {}
+            xff = hdrs.get("X-Forwarded-For") or hdrs.get("x-forwarded-for") or ""
+            if xff:
+                ip_addr = str(xff).split(",")[0].strip() or ip_addr
+            ua_str = str(hdrs.get("User-Agent") or hdrs.get("user-agent") or "")
+    except Exception:
+        pass
+    if "_oxy_dev_token" not in st.session_state:
+        st.session_state["_oxy_dev_token"] = uuid.uuid4().hex
+    if "_oxy_sess_id" not in st.session_state:
+        st.session_state["_oxy_sess_id"] = uuid.uuid4().hex
+    ua_h = hashlib.sha256(ua_str.encode("utf-8")).hexdigest()[:32]
+    dev_sig = hashlib.sha256(f"{ua_str}|{st.session_state['_oxy_dev_token']}".encode("utf-8")).hexdigest()
+    return ip_addr, dev_sig, ua_h, str(st.session_state["_oxy_sess_id"])
+
+
 def tampilkan_halaman_login(df_target_ref: pd.DataFrame | None) -> None:
-    """Menampilkan Halaman Portal Login Terproteksi WAF & Firewall (Tanpa Mengekspos ID/Password)."""
+    """Menampilkan Halaman Portal Login Terproteksi WAF, Firewall & Kunci 1 Device/IP Leader."""
     _, col_mid, _ = st.columns([1, 2.0, 1])
     with col_mid:
         st.markdown(
@@ -1580,11 +1722,11 @@ def tampilkan_halaman_login(df_target_ref: pd.DataFrame | None) -> None:
             <div class="login-hero">
                 <div style="font-size: 2.4rem; margin-bottom: 6px;">🛡️🔒</div>
                 <h1>Portal Eksekutif Telesales ISP</h1>
-                <p>Sistem Terproteksi Web Application Firewall (WAF), Anti-Brute Force &amp; Enkripsi SHA-256</p>
+                <p>Sistem Terproteksi Web Application Firewall (WAF), Kunci 1 Device/IP Leader &amp; Enkripsi SHA-256</p>
                 <div style="margin-top: 10px; display: flex; justify-content: center; gap: 8px; flex-wrap: wrap;">
                     <span class="exec-badge">🛡️ WAF Firewall: ACTIVE</span>
                     <span class="exec-badge">🔐 SHA-256 Auth</span>
-                    <span class="exec-badge">🚫 Anti-SQLi &amp; Anti-XSS</span>
+                    <span class="exec-badge">🚫 Anti Dual-Login Leader</span>
                 </div>
             </div>
             """,
@@ -1599,10 +1741,13 @@ def tampilkan_halaman_login(df_target_ref: pd.DataFrame | None) -> None:
             )
             return
 
+        if st.session_state.get("_leader_lock_msg"):
+            st.error(st.session_state.pop("_leader_lock_msg"))
+
         with st.form("form_login_utama", clear_on_submit=False):
             st.markdown("##### 🔐 Autentikasi Pengguna Resmi")
             st.caption(
-                "Masukkan ID Pengguna dan Password resmi Anda. Daftar ID & Password bersifat rahasia dan hanya dikelola oleh **Admin Master**."
+                "Masukkan ID Pengguna dan Password resmi Anda. Akun Sales Leader otomatis dikunci pada **1 Perangkat & 1 IP pertama** (tidak bisa dual login)."
             )
             inp_user = st.text_input(
                 "ID Pengguna / Username",
@@ -1631,6 +1776,21 @@ def tampilkan_halaman_login(df_target_ref: pd.DataFrame | None) -> None:
                         inp_user, inp_pass, df_target_ref
                     )
                     if hasil_auth is not None:
+                        if hasil_auth.get("role") == "Leader" and not hasil_auth.get("is_admin_master"):
+                            ip_c, dev_c, ua_c, sess_c = _ambil_identitas_perangkat_streamlit()
+                            ok_lock, err_lock = periksa_dan_ikat_perangkat_leader(
+                                str(hasil_auth.get("username", inp_user)),
+                                str(hasil_auth.get("leader_scope", "")),
+                                ip_c,
+                                dev_c,
+                                ua_c,
+                                sess_c,
+                                bind_if_unlocked=True,
+                            )
+                            if not ok_lock:
+                                st.error(err_lock)
+                                return
+                            hasil_auth["bound_ip"] = ip_c
                         reset_gagal_login(
                             st.session_state,
                             inp_user,
@@ -1706,13 +1866,23 @@ def susun_pesan_telegram(
         wo_tot = wo_summary.get("wo_today_totals", {})
         bsk_tot = wo_summary.get("wo_besok_totals", {})
         besok_rng_tg = escape_html_tg(str(wo_summary.get("besok_label", "")))
+        bts_items_tg = list(wo_summary.get("back_to_sales_items") or [])
+        bts_tg_line = ""
+        if bts_items_tg:
+            bts_preview = ", ".join(
+                f"ID {escape_html_tg(it.get('id_pelanggan', '-'))} ({escape_html_tg(it.get('customer_name', '-'))} / {escape_html_tg(it.get('salesname', '-'))})"
+                for it in bts_items_tg[:10]
+            )
+            if len(bts_items_tg) > 10:
+                bts_preview += f" (+{len(bts_items_tg) - 10} lainnya)"
+            bts_tg_line = f"\n   ↳ 🔄 <b>Back To Sales ({len(bts_items_tg)})</b>: {bts_preview}"
         ringkasan_mtd += (
             f"\n🛠️ <b>MONITORING WO ({escape_html_tg(wo_summary.get('today_label', ''))})</b>\n"
             f"├ 1. WO Today   : <b>{int(wo_tot.get('total', 0))}</b> "
             f"(<b>SA {int(wo_tot.get('sa', 0))}</b> | On Install {int(wo_tot.get('on_installation', 0))})\n"
             f"├ 2. WO Besok ({besok_rng_tg}) : <b>{int(wo_summary.get('wo_besok_total', 0))}</b> "
             f"(On Install {int(bsk_tot.get('on_installation', 0))} | Waiting WO {int(bsk_tot.get('waiting_wo', 0))})\n"
-            f"└ 3. Waiting WO : <b>{int(wo_summary.get('waiting_wo_total', 0))}</b>\n"
+            f"└ 3. Waiting WO : <b>{int(wo_summary.get('waiting_wo_total', 0))}</b> (Back To Sales: <b>{len(bts_items_tg)}</b>){bts_tg_line}\n"
         )
 
     ldr_aman = escape_html_tg(leader_login)
@@ -2172,8 +2342,10 @@ class SmartDataframe:
 df_target_awal = None
 if os.path.isfile(DEFAULT_TARGET_PATH):
     try:
+        _det_awal = deteksi_sheet_target_terbaru_py(DEFAULT_TARGET_PATH)
+        _sh_awal = _det_awal["sheet"] if _det_awal else "DESEMBER'26"
         df_target_awal = baca_data_target_excel(
-            DEFAULT_TARGET_PATH, "NOVEMBER'26", datetime.date(2026, 11, 8)
+            DEFAULT_TARGET_PATH, _sh_awal, datetime.date(2026, 12, 1)
         )
     except Exception:
         df_target_awal = None
@@ -2181,6 +2353,23 @@ if os.path.isfile(DEFAULT_TARGET_PATH):
 # Inisialisasi state autentikasi
 if "auth_user" not in st.session_state:
     st.session_state["auth_user"] = None
+
+# Guard Kunci 1 Perangkat/IP Leader aktif pada setiap reload
+_cur_auth_chk = st.session_state.get("auth_user")
+if isinstance(_cur_auth_chk, dict) and _cur_auth_chk.get("logged_in") and _cur_auth_chk.get("role") == "Leader" and not _cur_auth_chk.get("is_admin_master"):
+    _ip_g, _dev_g, _ua_g, _sess_g = _ambil_identitas_perangkat_streamlit()
+    _ok_g, _err_g = periksa_dan_ikat_perangkat_leader(
+        str(_cur_auth_chk.get("username", "")),
+        str(_cur_auth_chk.get("leader_scope", "")),
+        _ip_g,
+        _dev_g,
+        _ua_g,
+        _sess_g,
+        bind_if_unlocked=False,
+    )
+    if not _ok_g:
+        st.session_state["auth_user"] = None
+        st.session_state["_leader_lock_msg"] = _err_g
 
 # Jika belum login, tampilkan Halaman Portal Login Multi-Role dan hentikan eksekusi halaman utama
 if (
@@ -2231,6 +2420,9 @@ st.sidebar.markdown(
 )
 
 if st.sidebar.button("🚪 Keluar / Ganti Akun (Logout)", width="stretch"):
+    _auth_out = st.session_state.get("auth_user") or {}
+    if _auth_out.get("role") == "Leader" and not _auth_out.get("is_admin_master"):
+        catat_logout_leader_py(str(_auth_out.get("username", "")), str(st.session_state.get("_oxy_sess_id", "")))
     st.session_state["auth_user"] = None
     st.session_state["unlocked_vault"] = None
     st.session_state["_sa_vault_secret"] = None
@@ -2284,6 +2476,50 @@ if is_admin_master:
                 ]
             )
             st.dataframe(df_vault_master, width="stretch", hide_index=True)
+
+            st.markdown("##### ➕ Buat / Kelola ID & Password Leader")
+            with st.form("form_create_leader_py", clear_on_submit=True):
+                new_ldr_uid = st.text_input("ID Login Leader (mis. ldr_andi26):", placeholder="ldr_nama...")
+                new_ldr_nm = st.text_input("Nama Tim / Sales Leader:", placeholder="Mis. Andi Pratama")
+                new_ldr_pw = st.text_input("Password Baru (min 8 karakter):", type="password")
+                if st.form_submit_button("💾 Simpan / Buat Akun Leader", width="stretch"):
+                    ok_cr, msg_cr = tambah_atau_update_leader_role(
+                        new_ldr_uid, new_ldr_nm, new_ldr_pw, str(st.session_state.get("_sa_vault_secret") or "")
+                    )
+                    if ok_cr:
+                        st.success(msg_cr)
+                        st.rerun()
+                    else:
+                        st.error(msg_cr)
+
+            kunci_aktif = daftar_kunci_perangkat_leader()
+            if kunci_aktif:
+                st.markdown(f"##### 🔒 Perangkat/IP Leader Terkunci ({len(kunci_aktif)})")
+                df_locks_py = pd.DataFrame(
+                    [
+                        {
+                            "ID Leader": lk,
+                            "Tim": lv.get("leader_scope", "-"),
+                            "IP Terkunci": lv.get("locked_ip", "-"),
+                            "Login Terakhir": lv.get("last_seen_at", "-"),
+                        }
+                        for lk, lv in sorted(kunci_aktif.items())
+                    ]
+                )
+                st.dataframe(df_locks_py, width="stretch", hide_index=True)
+                pilih_rst_l = st.selectbox("Reset Kunci Perangkat Leader:", ["(Semua Leader)"] + sorted(kunci_aktif.keys()))
+                if st.button("🔓 Reset Kunci Perangkat Terpilih", width="stretch"):
+                    reset_kunci_perangkat_leader(None if pilih_rst_l == "(Semua Leader)" else pilih_rst_l)
+                    st.success("Kunci perangkat berhasil direset!")
+                    st.rerun()
+
+            lap_dual = baca_laporan_dual_login_leader(20)
+            if lap_dual:
+                st.warning(f"🚨 **{len(lap_dual)} Pelanggaran Dual-Login Leader (>1 Device/IP — Wajib Lapor)**")
+                st.dataframe(pd.DataFrame(lap_dual), width="stretch", hide_index=True)
+                if st.button("🧹 Bersihkan Log Dual-Login", width="stretch"):
+                    bersihkan_laporan_dual_login_leader()
+                    st.rerun()
         else:
             st.info("Login ulang dengan ID & Password Super Admin untuk mendekripsi Brankas Vault.")
 
@@ -2344,13 +2580,21 @@ if is_admin_master:
                 try:
                     from sync_ke_server import sync_files_ke_server
 
-                    nov_path = os.path.join(FOLDER_PROYEK, "list_prospect November.xlsx")
+                    prospect_kirim = [p for p in DEFAULT_PROSPECT_FILES if os.path.isfile(p)]
                     res_sync = sync_files_ke_server(
                         url_server="https://laporantelesalesoxygen.my.id/index.php",
                         api_user=sa_uid,
                         api_pass=sa_sec,
                         target_path=DEFAULT_TARGET_PATH if os.path.isfile(DEFAULT_TARGET_PATH) else None,
-                        prospect_paths=[nov_path] if os.path.isfile(nov_path) else [],
+                        prospect_paths=prospect_kirim,
+                        sheet_name=str(nama_sheet_target or "AUTO"),
+                        bulan_lalu=int(bulan_lalu_int),
+                        bulan_ini=int(bulan_ini_int),
+                        tahun=int(tahun_int),
+                        total_hari=int(total_hari_int),
+                        hari_berjalan=int(hari_berjalan_int),
+                        hari_harian=int(hari_berjalan_int),
+                        hari_wo=int(hari_berjalan_int),
                     )
                     if res_sync.get("ok"):
                         st.success(f"✅ Server Live diupdate! Periode: {res_sync.get('periode')} | Total Baris: {res_sync.get('total_prospect')}")
@@ -2375,18 +2619,18 @@ st.sidebar.subheader("📅 Parameter Waktu & Target")
 col_b1, col_b2 = st.sidebar.columns(2)
 with col_b1:
     bulan_lalu_input = st.number_input(
-        "Bulan Lalu (OCT)",
+        "Bulan Lalu (NOV)",
         min_value=1,
         max_value=12,
-        value=10,
+        value=11,
         step=1,
     )
 with col_b2:
     bulan_ini_input = st.number_input(
-        "Bulan Ini (NOV)",
+        "Bulan Ini (DEC)",
         min_value=1,
         max_value=12,
-        value=11,
+        value=12,
         step=1,
     )
 
@@ -2399,18 +2643,18 @@ tahun_input = st.sidebar.number_input(
 )
 
 total_hari_bulan_ini = st.sidebar.number_input(
-    "Total Hari Bulan Ini (misal 30)",
+    "Total Hari Bulan Ini (misal 31)",
     min_value=1,
     max_value=31,
-    value=30,
+    value=31,
     step=1,
 )
 
 hari_berjalan_saat_ini = st.sidebar.number_input(
-    "Hari Berjalan Saat Ini (misal 24)",
+    "Hari Berjalan Saat Ini (misal 1)",
     min_value=1,
     max_value=31,
-    value=24,
+    value=1,
     step=1,
 )
 
@@ -2423,9 +2667,14 @@ rasio_paid_per_sa = st.sidebar.number_input(
     help="Berapa Paid yang harus dicapai untuk menghasilkan 1 SA (Active). Default 1.25x (mengantisipasi jeda instalasi/reschedule).",
 )
 
+auto_deteksi_target = st.sidebar.checkbox(
+    "🔄 Auto-Deteksi Sheet Bulan Terbaru dari File Target",
+    value=True,
+    help="Jika dicentang, saat Upload File Target baru otomatis memilih sheet bulan paling baru (mis. DESEMBER'26, JANUARI'27) & menyelaraskan bulan berjalan.",
+)
 nama_sheet_target = st.sidebar.text_input(
     "Nama Sheet Target Excel:",
-    value="NOVEMBER'26",
+    value="DESEMBER'26",
 )
 
 st.sidebar.divider()
@@ -2487,6 +2736,38 @@ bulan_ini_int = int(bulan_ini_input)
 tahun_int = int(tahun_input)
 total_hari_int = int(total_hari_bulan_ini)
 hari_berjalan_int = int(hari_berjalan_saat_ini)
+sheet_target_efektif = str(nama_sheet_target or "DESEMBER'26").strip()
+
+sumber_target = (
+    uploaded_target
+    if uploaded_target is not None
+    else (
+        DEFAULT_TARGET_PATH if os.path.isfile(DEFAULT_TARGET_PATH) else None
+    )
+)
+if sumber_target is not None and (auto_deteksi_target or uploaded_target is not None):
+    det_sh = deteksi_sheet_target_terbaru_py(sumber_target)
+    if det_sh is not None:
+        meta_cur = parse_bulan_sheet_target_py(sheet_target_efektif)
+        det_ym = (det_sh["tahun"] * 100) + det_sh["bulan"]
+        cur_ym = ((meta_cur["tahun"] * 100) + meta_cur["bulan"]) if meta_cur else -1
+        if auto_deteksi_target or (uploaded_target is not None and det_ym > cur_ym):
+            if det_sh["sheet"] != sheet_target_efektif:
+                sheet_target_efektif = det_sh["sheet"]
+                bulan_ini_int = det_sh["bulan"]
+                tahun_int = det_sh["tahun"]
+                bulan_lalu_int = 12 if bulan_ini_int == 1 else (bulan_ini_int - 1)
+                total_hari_int = det_sh["total_hari"]
+                st.sidebar.info(f"🔄 Sheet Target otomatis terdeteksi: **{sheet_target_efektif}**")
+
+meta_efektif = parse_bulan_sheet_target_py(sheet_target_efektif)
+if meta_efektif is not None and (meta_efektif["bulan"] != bulan_ini_int or meta_efektif["tahun"] != tahun_int):
+    bulan_ini_int = meta_efektif["bulan"]
+    tahun_int = meta_efektif["tahun"]
+    bulan_lalu_int = 12 if bulan_ini_int == 1 else (bulan_ini_int - 1)
+    total_hari_int = meta_efektif["total_hari"]
+
+hari_berjalan_int = max(1, min(hari_berjalan_int, total_hari_int))
 sisa_hari_int = max(1, total_hari_int - hari_berjalan_int)
 sisa_minggu_int = max(1, math.ceil(sisa_hari_int / 7.0))
 rasio_paid_float = float(rasio_paid_per_sa)
@@ -2496,9 +2777,9 @@ target_persen_mtd = round_excel(
     (float(hari_berjalan_int) / float(max(1, total_hari_int))) * 100.0
 )
 
-kode_bln_lalu = NAMA_BULAN_SINGKAT.get(bulan_lalu_int, "OCT")
-kode_bln_ini = NAMA_BULAN_SINGKAT.get(bulan_ini_int, "NOV")
-nama_bln_tampil = NAMA_BULAN_TAMPIL.get(bulan_ini_int, "Nov")
+kode_bln_lalu = NAMA_BULAN_SINGKAT.get(bulan_lalu_int, "NOV")
+kode_bln_ini = NAMA_BULAN_SINGKAT.get(bulan_ini_int, "DEC")
+nama_bln_tampil = NAMA_BULAN_TAMPIL.get(bulan_ini_int, "Dec")
 
 try:
     tgl_acuan_laporan = datetime.date(
@@ -2510,21 +2791,14 @@ try:
         ),
     )
 except Exception:
-    tgl_acuan_laporan = datetime.date(2026, 11, 8)
+    tgl_acuan_laporan = datetime.date(2026, 12, 1)
 
 # Baca Data Target (dengan fallback otomatis ke TARGET PER MONTH.xlsx di folder proyek)
 df_target = None
-sumber_target = (
-    uploaded_target
-    if uploaded_target is not None
-    else (
-        DEFAULT_TARGET_PATH if os.path.isfile(DEFAULT_TARGET_PATH) else None
-    )
-)
 if sumber_target is not None:
     try:
         df_target = baca_data_target_excel(
-            sumber_target, nama_sheet_target, tgl_acuan_laporan
+            sumber_target, sheet_target_efektif, tgl_acuan_laporan
         )
     except Exception as err:
         st.error(f"Gagal membaca File Target (.xlsx): {err}")
@@ -2681,8 +2955,9 @@ with tab_utama:
             unsafe_allow_html=True,
         )
 
+        tahun_lalu_int = (tahun_int - 1) if bulan_lalu_int > bulan_ini_int else tahun_int
         df_mtd_lalu = get_mtd_data(
-            df_prospect_all, bulan_lalu_int, tahun_int, hari_berjalan_int
+            df_prospect_all, bulan_lalu_int, tahun_lalu_int, hari_berjalan_int
         )
         df_mtd_ini = get_mtd_data(
             df_prospect_all, bulan_ini_int, tahun_int, hari_berjalan_int
@@ -3026,10 +3301,19 @@ with tab_utama:
                 f"{wo_summary['wo_besok_total']} Customer",
                 bsk_st_parts or f"Instalasi Date = {wo_summary['besok_label']} (Besok H+1)",
             )
+            bts_items_ui = list(wo_summary.get("back_to_sales_items") or [])
+            bts_sched_ui = list(wo_summary.get("back_to_sales_scheduled_items") or [])
+            bts_metric_sub = (
+                f"🔄 Back To Sales ({len(bts_items_ui)}): "
+                + ", ".join(f"{it['id_pelanggan']}" for it in bts_items_ui[:4])
+                + ("..." if len(bts_items_ui) > 4 else "")
+                if bts_items_ui
+                else "Instalasi = Blank | Back To Sales: 0 | READY, Reschedule, Waiting WO"
+            )
             kwo3.metric(
                 "3️⃣ WAITING WO",
                 f"{wo_summary['waiting_wo_total']} Customer",
-                "Instalasi = Blank | Back To Sales, READY, Reschedule, Waiting WO",
+                bts_metric_sub,
             )
             oth_st = wo_summary.get("wo_today_other_statuses") or {}
             if oth_st:
@@ -3101,6 +3385,29 @@ with tab_utama:
                     st.dataframe(_df_pivot_wo_ui(wo_summary["waiting_wo_rows"], wait_cols_ui), width="stretch", hide_index=True)
                 else:
                     st.info("Tidak ada antrean Waiting WO (Instalasi Blank) pada bulan aktif.")
+                if bts_items_ui:
+                    st.error(f"🔄 **Daftar ID Pelanggan Status `Back To Sales` di Kolom Waiting WO ({len(bts_items_ui)} Customer):**")
+                    df_bts_ui = pd.DataFrame(
+                        [
+                            {
+                                "No": i + 1,
+                                "ID Pelanggan (Customer No)": it["id_pelanggan"],
+                                "No Prospect": it["prospect_no"],
+                                "Nama Pelanggan": it["customer_name"],
+                                "Salesname": it["salesname"],
+                                "Sales Leader": it["leader"],
+                                "Tgl Created": it["created_date"],
+                                "Status": it["status"],
+                            }
+                            for i, it in enumerate(bts_items_ui)
+                        ]
+                    )
+                    st.dataframe(df_bts_ui, width="stretch", hide_index=True)
+                else:
+                    st.caption("✅ Status `Back To Sales` di antrean Waiting WO (Instalasi Blank) bulan aktif: **0 Customer**.")
+                if bts_sched_ui:
+                    with st.expander(f"⚠️ Info Back To Sales lain di bulan aktif dgn Instalasi Date terisi ({len(bts_sched_ui)})"):
+                        st.dataframe(pd.DataFrame(bts_sched_ui), width="stretch", hide_index=True)
             with tab_wogal:
                 wo_imgs = buat_semua_gambar_wo(wo_summary, include_detail=True, include_kartu_agent=False)
                 if wo_imgs:
@@ -3162,22 +3469,24 @@ with tab_utama:
             df_mtd_ini_clean = df_mtd_ini.copy()
             df_mtd_paid_clean = df_mtd_paid_ini.copy()
             df_mtd_so_clean = df_mtd_so_ini.copy()
-            df_prospect_clean = df_prospect_all.copy()
-
-            df_prospect_clean["Salesname_Clean"] = df_prospect_clean[
-                "Salesname"
-            ].apply(bersihkan_nama_agen)
-            df_prospect_clean = df_prospect_clean[
-                ~df_prospect_clean["Salesname_Clean"].isin(
-                    ["", "NAN", "NONE", "TOTAL", "-"]
+            # Hanya pakai ejaan nama dari data prospect bulan berjalan agar nama bulan sebelumnya tidak menimpa perubahan target baru
+            df_p_bln_aktif = pd.concat(
+                [d for d in (df_mtd_ini_clean, df_mtd_paid_clean, df_mtd_so_clean) if d is not None and not d.empty],
+                ignore_index=True,
+            ) if any(d is not None and not d.empty for d in (df_mtd_ini_clean, df_mtd_paid_clean, df_mtd_so_clean)) else pd.DataFrame()
+            if not df_p_bln_aktif.empty and "Salesname" in df_p_bln_aktif.columns:
+                df_p_bln_aktif = df_p_bln_aktif.copy()
+                df_p_bln_aktif["Salesname_Clean"] = df_p_bln_aktif["Salesname"].apply(bersihkan_nama_agen)
+                df_p_bln_aktif = df_p_bln_aktif[
+                    ~df_p_bln_aktif["Salesname_Clean"].isin(["", "NAN", "NONE", "TOTAL", "-"])
+                ]
+                peta_nama_prospect = (
+                    df_p_bln_aktif.groupby("Salesname_Clean")["Salesname"]
+                    .last()
+                    .to_dict()
                 )
-            ].copy()
-
-            peta_nama_prospect = (
-                df_prospect_clean.groupby("Salesname_Clean")["Salesname"]
-                .last()
-                .to_dict()
-            )
+            else:
+                peta_nama_prospect = {}
 
             # Hitung jumlah SO (Sales Order) per agen
             if not df_mtd_so_clean.empty:
@@ -3837,6 +4146,10 @@ with tab_utama:
                 if wo_summary and wo_summary.get("waiting_wo_rows"):
                     pd.DataFrame(wo_summary["waiting_wo_rows"]).to_excel(
                         writer, index=False, sheet_name="Waiting_WO"
+                    )
+                if wo_summary and wo_summary.get("back_to_sales_items"):
+                    pd.DataFrame(wo_summary["back_to_sales_items"]).to_excel(
+                        writer, index=False, sheet_name="Waiting_WO_Back_To_Sales"
                     )
                 if wo_summary and wo_summary.get("wo_besok_rows"):
                     pd.DataFrame(wo_summary["wo_besok_rows"]).to_excel(
