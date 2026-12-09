@@ -268,7 +268,7 @@ DEFAULT_TARGET_PATH = os.path.join(FOLDER_PROYEK, "TARGET PER MONTH.xlsx")
 DEFAULT_PROSPECT_FILES = [
     os.path.join(FOLDER_PROYEK, "list_prospect September.xlsx"),
     os.path.join(FOLDER_PROYEK, "list_prospect Oktober.xlsx"),
-    os.path.join(FOLDER_PROYEK, "list_prospect November.xlsx"),
+    os.path.join(FOLDER_PROYEK, "list_prospect November.xls"),
     os.path.join(FOLDER_PROYEK, "list_prospect Desember.xls"),
 ]
 
@@ -774,13 +774,37 @@ def baca_data_target_excel(
     )
 
 
+STATUS_BELUM_ACTIVE_WO = frozenset(
+    {
+        "ON INSTALLATION",
+        "WAITING WO",
+        "READY",
+        "RESCHEDULE",
+        "BACK TO SALES",
+        "NEW",
+        "GENERATE PAYMENT",
+        "CANCELLED",
+    }
+)
+
+
+def mask_status_aktif_sa_py(df: pd.DataFrame) -> pd.Series:
+    """Mengembalikan mask boolean: hanya baris yang Status-nya bukan pre-active (On Installation, dll.) boleh dihitung SA."""
+    if df is None or df.empty:
+        return pd.Series(dtype=bool)
+    if "Status" not in df.columns:
+        return pd.Series(True, index=df.index)
+    st_ser = df["Status"].fillna("").astype(str).str.strip().str.upper()
+    return ~st_ser.isin(STATUS_BELUM_ACTIVE_WO)
+
+
 def get_mtd_data(
     df: pd.DataFrame, bulan: int, tahun: int, hari_berjalan: int
 ) -> pd.DataFrame:
     """Fungsi filter get_mtd_data(df, bulan, tahun, hari_berjalan) untuk SA (Sales Active):
 
     Mengambil data dengan Active Date pada BULAN dan TAHUN yang cocok,
-    serta TANGGAL (day) <= hari_berjalan.
+    TANGGAL (day) <= hari_berjalan, serta Status bukan On Installation / antrean pra-aktif.
     """
     if df is None or df.empty or "Active Date" not in df.columns:
         return pd.DataFrame()
@@ -789,9 +813,11 @@ def get_mtd_data(
     df_copy["Active Date"] = pd.to_datetime(
         df_copy["Active Date"], errors="coerce"
     )
+    sa_status_ok = mask_status_aktif_sa_py(df_copy)
 
     df_bulan = df_copy[
-        df_copy["Active Date"].notna()
+        sa_status_ok
+        & df_copy["Active Date"].notna()
         & (df_copy["Active Date"].dt.month == int(bulan))
         & (df_copy["Active Date"].dt.year == int(tahun))
     ].copy()
@@ -1167,10 +1193,14 @@ def hitung_rekap_harian_blm_produktif_py(
         if "Payment Date" in df_p.columns
         else pd.Series(False, index=df_p.index)
     )
-    sa_mask = valid_ag_mask & (
-        df_p["Active Date"].dt.date == tgl_cek
-        if "Active Date" in df_p.columns
-        else pd.Series(False, index=df_p.index)
+    sa_mask = (
+        valid_ag_mask
+        & mask_status_aktif_sa_py(df_p)
+        & (
+            df_p["Active Date"].dt.date == tgl_cek
+            if "Active Date" in df_p.columns
+            else pd.Series(False, index=df_p.index)
+        )
     )
 
     df_so = df_p[so_mask]
@@ -2651,10 +2681,10 @@ total_hari_bulan_ini = st.sidebar.number_input(
 )
 
 hari_berjalan_saat_ini = st.sidebar.number_input(
-    "Hari Berjalan Saat Ini (misal 1)",
+    "Hari Berjalan Saat Ini (misal 9)",
     min_value=1,
     max_value=31,
-    value=1,
+    value=9,
     step=1,
 )
 
@@ -4415,7 +4445,7 @@ with tab_harian:
             else pd.Series(dtype="object")
         )
         s_active = (
-            pd.to_datetime(df_harian_scope["Active Date"], errors="coerce").dt.date
+            pd.to_datetime(df_harian_scope["Active Date"], errors="coerce").dt.date.where(mask_status_aktif_sa_py(df_harian_scope))
             if "Active Date" in df_harian_scope.columns
             else pd.Series(dtype="object")
         )

@@ -1284,6 +1284,27 @@ const P_CUST_NO = 13;
 const P_PROSPECT_NO = 14;
 const P_CUST_NAME = 15;
 
+/** Status pipeline sebelum benar-benar Active (mis. On Installation belum dihitung SA sebelum Status berubah). */
+const STATUS_BELUM_ACTIVE_WO = [
+    'ON INSTALLATION',
+    'WAITING WO',
+    'READY',
+    'RESCHEDULE',
+    'BACK TO SALES',
+    'NEW',
+    'GENERATE PAYMENT',
+    'CANCELLED',
+];
+
+function apakah_status_aktif_sa(?string $statusWo): bool
+{
+    $st = u_upper(trim((string)($statusWo ?? '')));
+    if ($st === '' || $st === 'NAN' || $st === 'NONE') {
+        return true;
+    }
+    return !in_array($st, STATUS_BELUM_ACTIVE_WO, true);
+}
+
 /**
  * Menormalkan Revenue First Payment bulanan (sebelum PPn 11%) sesuai WS Insentif FP:
  * - Monthly    : Service Price (atau Amount / 1.11)
@@ -1405,6 +1426,9 @@ function filter_mtd(array $rows, int $kolTgl, int $bulan, int $tahun, int $hari,
         if ($t === null || intdiv($t, 10000) !== $tahun || intdiv($t % 10000, 100) !== $bulan) {
             continue;
         }
+        if ($kolTgl === P_ACTIVE && !apakah_status_aktif_sa($r[P_STATUS_WO] ?? null)) {
+            continue;
+        }
         if ($wajibPaid === true && u_upper(trim((string)($r[P_STATUS] ?? ''))) !== 'PAID') {
             continue;
         }
@@ -1492,7 +1516,7 @@ function hitung_rekap_harian_blm_produktif(array $prospect, array $target, int $
             $paidAgen[$agKey] = ($paidAgen[$agKey] ?? 0) + 1;
         }
 
-        if (($r[P_ACTIVE] ?? null) === $tglInt) {
+        if (($r[P_ACTIVE] ?? null) === $tglInt && apakah_status_aktif_sa($r[P_STATUS_WO] ?? null)) {
             if ($ldr !== '') {
                 $saLdr[$ldr] = ($saLdr[$ldr] ?? 0) + 1;
             }
@@ -2417,7 +2441,7 @@ function proses_data(array $o): array
 
     $namaBln = NAMA_BULAN_TAMPIL[$bulanIni] ?? 'Nov';
     return [
-        'calc_engine_version' => 9,
+        'calc_engine_version' => 10,
         'periode_label' => $hari . '-' . $namaBln . '-' . $tahun,
         'hari_berjalan' => $hari,
         'total_hari' => $totalHari,

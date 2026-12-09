@@ -29,8 +29,8 @@ def sync_files_ke_server(
     bulan_ini: int = 12,
     tahun: int = 2026,
     total_hari: int = 31,
-    hari_berjalan: int = 1,
-    hari_harian: int = 1,
+    hari_berjalan: int = 9,
+    hari_harian: int = 9,
     hari_wo: int | None = None,
     rasio_paid: float = 1.25,
     mode_prospect: str = "merge",
@@ -102,9 +102,9 @@ def main() -> None:
     parser.add_argument("--bulan-ini", type=int, default=12)
     parser.add_argument("--tahun", type=int, default=2026)
     parser.add_argument("--total-hari", type=int, default=31)
-    parser.add_argument("--hari", type=int, default=1)
-    parser.add_argument("--hari-harian", type=int, default=1)
-    parser.add_argument("--hari-wo", type=int, default=1)
+    parser.add_argument("--hari", type=int, default=9)
+    parser.add_argument("--hari-harian", type=int, default=9)
+    parser.add_argument("--hari-wo", type=int, default=9)
     parser.add_argument("--rasio", type=float, default=1.25)
     parser.add_argument("--mode", choices=["merge", "replace"], default="merge")
     parser.add_argument("--target", default=os.path.join(FOLDER_PROYEK, "TARGET PER MONTH.xlsx"))
@@ -112,7 +112,7 @@ def main() -> None:
         "--prospect",
         nargs="*",
         default=[
-            os.path.join(FOLDER_PROYEK, "list_prospect November.xlsx"),
+            os.path.join(FOLDER_PROYEK, "list_prospect November.xls"),
             os.path.join(FOLDER_PROYEK, "list_prospect Desember.xls"),
         ],
     )

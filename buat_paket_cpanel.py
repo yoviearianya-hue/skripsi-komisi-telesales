@@ -109,7 +109,7 @@ def buat_paket_cpanel() -> None:
         f"'prospects' => ["
         f"['path' => '{proy_slash}/list_prospect September.xlsx', 'name' => 'list_prospect September.xlsx'], "
         f"['path' => '{proy_slash}/list_prospect Oktober.xlsx', 'name' => 'list_prospect Oktober.xlsx'], "
-        f"['path' => '{proy_slash}/list_prospect November.xlsx', 'name' => 'list_prospect November.xlsx'], "
+        f"['path' => '{proy_slash}/list_prospect November.xls', 'name' => 'list_prospect November.xls'], "
         f"['path' => '{proy_slash}/list_prospect Desember.xls', 'name' => 'list_prospect Desember.xls']"
         f"], "
         f"'sync_bulan_dari_sheet' => true, "
@@ -1076,7 +1076,7 @@ function rp($angka): string {
 }
 
 function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $poolDefaultFile, string $dataFile, string $targetActiveFile = '', string $targetDefaultFile = ''): void {
-    $needsRecalc = (int)($appData['calc_engine_version'] ?? 0) < 9;
+    $needsRecalc = (int)($appData['calc_engine_version'] ?? 0) < 10;
     $needsWoV2   = (int)($appData['wo_summary']['calc_version'] ?? 0) < 6;
     if (empty($appData['params']) || (!$needsRecalc && !$needsWoV2)) {
         return;
@@ -1091,7 +1091,7 @@ function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $p
         $bIniA  = (int)($pAuto['bulan_ini'] ?? 12);
         $thnA   = (int)($pAuto['tahun'] ?? 2026);
         $tHariA = (int)($pAuto['total_hari'] ?? 31);
-        $hJlnA  = (int)($pAuto['hari_berjalan'] ?? ($appData['hari_berjalan'] ?? 1));
+        $hJlnA  = (int)($pAuto['hari_berjalan'] ?? ($appData['hari_berjalan'] ?? 9));
         $hHarA  = (int)($pAuto['hari_harian'] ?? ($appData['daily_prod_day'] ?? $hJlnA));
         $hWoA   = (int)($appData['wo_summary']['day'] ?? ($pAuto['hari_wo'] ?? $hHarA));
         $rasioA = (float)($pAuto['rasio_paid'] ?? 1.25);
@@ -1135,7 +1135,7 @@ function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $p
             }
             $appData['wo_summary'] = hitung_wo_laporan($cleanPool, $bIniA, $thnA, $hWoA);
             $appData['params']['hari_wo'] = $appData['wo_summary']['day'];
-            $appData['calc_engine_version'] = 9;
+            $appData['calc_engine_version'] = 10;
         }
         @file_put_contents($dataFile, json_encode($appData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX);
     } catch (Throwable $e) {
@@ -2099,17 +2099,17 @@ $mtdRows      = $appData['mtd_rows'] ?? [];
 $agentRows    = $appData['agent_rows'] ?? [];
 $leaderKomRows = $appData['leader_komisi_rows'] ?? [];
 $dailyRows    = $appData['daily_prod_rows'] ?? [];
-$dailyLbl     = (string)($appData['daily_prod_date_label'] ?? '1-Dec-26');
-$dailyDay     = (int)($appData['daily_prod_day'] ?? 1);
-$tglTersedia  = $appData['tanggal_tersedia'] ?? [1];
+$dailyLbl     = (string)($appData['daily_prod_date_label'] ?? '9-Dec-26');
+$dailyDay     = (int)($appData['daily_prod_day'] ?? 9);
+$tglTersedia  = $appData['tanggal_tersedia'] ?? range(1, 9);
 $woSummary    = $appData['wo_summary'] ?? [];
 $woDay        = (int)($woSummary['day'] ?? $dailyDay);
 $woAvailDays  = $woSummary['available_days'] ?? $tglTersedia;
-$targetMtd    = (int)($appData['target_persen_mtd'] ?? 3);
-$periodeLabel = $appData['periode_label'] ?? '1-Dec-2026';
-$hariBerjalan = (int)($appData['hari_berjalan'] ?? 1);
+$targetMtd    = (int)($appData['target_persen_mtd'] ?? 29);
+$periodeLabel = $appData['periode_label'] ?? '9-Dec-2026';
+$hariBerjalan = (int)($appData['hari_berjalan'] ?? 9);
 $totalHari    = (int)($appData['total_hari'] ?? 31);
-$sisaHari     = (int)($appData['sisa_hari'] ?? 30);
+$sisaHari     = (int)($appData['sisa_hari'] ?? 22);
 $kolOct       = $appData['kol_oct'] ?? ('SA NOV 1-' . $hariBerjalan);
 $kolNov       = $appData['kol_nov'] ?? ('SA DEC 1-' . $hariBerjalan);
 $lblBlnIni    = $appData['label_bulan_ini'] ?? 'DEC';
@@ -2120,8 +2120,8 @@ $paramsCur    = $appData['params'] ?? [
     'bulan_ini' => 12,
     'tahun' => 2026,
     'total_hari' => 31,
-    'hari_berjalan' => 1,
-    'hari_harian' => 1,
+    'hari_berjalan' => 9,
+    'hari_harian' => 9,
     'rasio_paid' => 1.25,
 ];
 $targetSheetsAvail = $appData['target_sheets'] ?? [];
