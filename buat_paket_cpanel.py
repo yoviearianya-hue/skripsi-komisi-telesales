@@ -494,17 +494,26 @@ function execute_server_data_sync(array $cfg): array {
     $sheetIn      = trim((string)$cfg['sheet_in']);
     $prevSheet    = trim((string)($cfg['prev_sheet'] ?? ''));
     $prevBulan    = (int)($cfg['prev_bulan'] ?? 0);
+    $prevTahun    = (int)($cfg['prev_tahun'] ?? 0);
     $newTargetUp  = !empty($cfg['new_target_uploaded']);
 
     $detTerbaru = deteksi_sheet_target_terbaru($targetActive);
+    $fbSheet    = fallback_sheet_target($targetActive);
     if ($sheetIn === '' || strtoupper($sheetIn) === 'AUTO') {
         if ($detTerbaru !== null) $sheetIn = $detTerbaru['sheet'];
-    } elseif ($newTargetUp && $detTerbaru !== null) {
-        $curMeta = parse_bulan_sheet_target($sheetIn);
-        $curYm = $curMeta ? ($curMeta['tahun'] * 100 + $curMeta['bulan']) : -1;
-        $detYm = ($detTerbaru['tahun'] * 100) + $detTerbaru['bulan'];
-        if (($sheetIn === $prevSheet && $detYm > $curYm) || $curMeta === null) {
-            $sheetIn = $detTerbaru['sheet'];
+        elseif ($fbSheet !== null) $sheetIn = $fbSheet;
+    } elseif ($newTargetUp) {
+        $adaDiFile = sheet_target_ada_di_file($targetActive, $sheetIn);
+        if (!$adaDiFile) {
+            if ($detTerbaru !== null) $sheetIn = $detTerbaru['sheet'];
+            elseif ($fbSheet !== null) $sheetIn = $fbSheet;
+        } elseif ($detTerbaru !== null) {
+            $curMeta = parse_bulan_sheet_target($sheetIn);
+            $curYm = $curMeta ? ($curMeta['tahun'] * 100 + $curMeta['bulan']) : -1;
+            $detYm = ($detTerbaru['tahun'] * 100) + $detTerbaru['bulan'];
+            if (($sheetIn === $prevSheet && $detYm > $curYm) || $curMeta === null) {
+                $sheetIn = $detTerbaru['sheet'];
+            }
         }
     }
 
@@ -519,7 +528,7 @@ function execute_server_data_sync(array $cfg): array {
     $switchedMonth = false;
 
     if ($metaSh !== null && ($newTargetUp || $sheetIn !== $prevSheet || $bIni !== $metaSh['bulan'] || $thn !== $metaSh['tahun'])) {
-        $switchedMonth = ($metaSh['bulan'] !== $prevBulan && $prevBulan > 0) || ($newTargetUp && $sheetIn !== $prevSheet);
+        $switchedMonth = ($prevBulan > 0 && $metaSh['bulan'] !== $prevBulan) || ($prevTahun > 0 && $metaSh['tahun'] !== $prevTahun);
         $bIni  = $metaSh['bulan'];
         $thn   = $metaSh['tahun'];
         $bLalu = $bIni === 1 ? 12 : ($bIni - 1);
@@ -541,20 +550,21 @@ function execute_server_data_sync(array $cfg): array {
     }
 
     return proses_data([
-        'target_path'        => $targetActive,
-        'target_name'        => $targetName,
-        'sheet'              => $sheetIn,
-        'prospect_rows_awal' => $cfg['pool_awal'] ?? [],
-        'prospects'          => $cfg['prospects'] ?? [],
-        'bulan_lalu'         => $bLalu,
-        'bulan_ini'          => $bIni,
-        'tahun'              => $thn,
-        'total_hari'         => $tHari,
-        'hari_berjalan'      => max(1, min($tHari, $hJalan)),
-        'hari_harian'        => max(1, min($tHari, $hHar)),
-        'hari_wo'            => max(1, min($tHari, $hWo)),
-        'rasio_paid'         => (float)$cfg['rasio_paid'],
-        'simpan_pool_path'   => $cfg['pool_active'],
+        'target_path'               => $targetActive,
+        'target_name'               => $targetName,
+        'fallback_join_target_path' => (string)($cfg['fallback_join_target_path'] ?? ''),
+        'sheet'                     => $sheetIn,
+        'prospect_rows_awal'        => $cfg['pool_awal'] ?? [],
+        'prospects'                 => $cfg['prospects'] ?? [],
+        'bulan_lalu'                => $bLalu,
+        'bulan_ini'                 => $bIni,
+        'tahun'                     => $thn,
+        'total_hari'                => $tHari,
+        'hari_berjalan'             => max(1, min($tHari, $hJalan)),
+        'hari_harian'               => max(1, min($tHari, $hHar)),
+        'hari_wo'                   => max(1, min($tHari, $hWo)),
+        'rasio_paid'                => (float)$cfg['rasio_paid'],
+        'simpan_pool_path'          => $cfg['pool_active'],
     ]);
 }
 
@@ -1076,7 +1086,7 @@ function rp($angka): string {
 }
 
 function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $poolDefaultFile, string $dataFile, string $targetActiveFile = '', string $targetDefaultFile = ''): void {
-    $needsRecalc = (int)($appData['calc_engine_version'] ?? 0) < 10;
+    $needsRecalc = (int)($appData['calc_engine_version'] ?? 0) < 11;
     $needsWoV2   = (int)($appData['wo_summary']['calc_version'] ?? 0) < 6;
     if (empty($appData['params']) || (!$needsRecalc && !$needsWoV2)) {
         return;
@@ -1107,26 +1117,27 @@ function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $p
             $oldSumber   = $appData['sumber'] ?? [];
             $oldBot      = $appData['bot_token_default'] ?? '9242894728:AAF2oYVZlpfcHEIFcC9PdoeFQA6KuwF-njs';
             $recalc = proses_data([
-                'target_path'        => $tAct,
-                'target_name'        => (string)($oldSumber['target'] ?? 'TARGET PER MONTH.xlsx'),
-                'sheet'              => $sheetA,
-                'prospect_rows_awal' => $cleanPool,
-                'prospects'          => [],
-                'bulan_lalu'         => $bLaluA,
-                'bulan_ini'          => $bIniA,
-                'tahun'              => $thnA,
-                'total_hari'         => $tHariA,
-                'hari_berjalan'      => $hJlnA,
-                'hari_harian'        => $hHarA,
-                'hari_wo'            => $hWoA,
-                'rasio_paid'         => $rasioA,
-                'simpan_pool_path'   => $poolActiveFile,
+                'target_path'               => $tAct,
+                'target_name'               => (string)($oldSumber['target'] ?? 'TARGET PER MONTH.xlsx'),
+                'fallback_join_target_path' => $tDef,
+                'sheet'                     => $sheetA,
+                'prospect_rows_awal'        => $cleanPool,
+                'prospects'                 => [],
+                'bulan_lalu'                => $bLaluA,
+                'bulan_ini'                 => $bIniA,
+                'tahun'                     => $thnA,
+                'total_hari'                => $tHariA,
+                'hari_berjalan'             => $hJlnA,
+                'hari_harian'               => $hHarA,
+                'hari_wo'                   => $hWoA,
+                'rasio_paid'                => $rasioA,
+                'simpan_pool_path'          => $poolActiveFile,
             ]);
             if (!empty($oldSumber['prospect'])) {
                 $recalc['sumber']['prospect'] = $oldSumber['prospect'];
             }
             $recalc['sumber']['updated_at'] = $oldSumber['updated_at'] ?? date('Y-m-d H:i:s');
-            $recalc['sumber']['updated_by'] = $oldSumber['updated_by'] ?? 'Auto-Clean Engine v8';
+            $recalc['sumber']['updated_by'] = $oldSumber['updated_by'] ?? 'Auto-Clean Engine v11';
             $recalc['bot_token_default'] = $oldBot;
             $appData = $recalc;
         } else {
@@ -1135,7 +1146,7 @@ function ensure_wo_summary_v2(array &$appData, string $poolActiveFile, string $p
             }
             $appData['wo_summary'] = hitung_wo_laporan($cleanPool, $bIniA, $thnA, $hWoA);
             $appData['params']['hari_wo'] = $appData['wo_summary']['day'];
-            $appData['calc_engine_version'] = 10;
+            $appData['calc_engine_version'] = 11;
         }
         @file_put_contents($dataFile, json_encode($appData, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE), LOCK_EX);
     } catch (Throwable $e) {
@@ -1248,13 +1259,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'api_s
         exit;
     }
     rate_limit_clear($rateLimitFile);
+    $tmpClean = [];
+    $tmpTargetSync = '';
     try {
-        $sheetIn = trim((string)($_POST['sheet_name'] ?? ($appData['params']['sheet'] ?? "NOVEMBER'26")));
-        $bLalu   = max(1, min(12, (int)($_POST['bulan_lalu'] ?? ($appData['params']['bulan_lalu'] ?? 10))));
-        $bIni    = max(1, min(12, (int)($_POST['bulan_ini'] ?? ($appData['params']['bulan_ini'] ?? 11))));
+        $sheetIn = trim((string)($_POST['sheet_name'] ?? ($appData['params']['sheet'] ?? "DESEMBER'26")));
+        $bLalu   = max(1, min(12, (int)($_POST['bulan_lalu'] ?? ($appData['params']['bulan_lalu'] ?? 11))));
+        $bIni    = max(1, min(12, (int)($_POST['bulan_ini'] ?? ($appData['params']['bulan_ini'] ?? 12))));
         $thn     = max(2020, min(2035, (int)($_POST['tahun'] ?? ($appData['params']['tahun'] ?? 2026))));
-        $tHari   = max(1, min(31, (int)($_POST['total_hari'] ?? ($appData['params']['total_hari'] ?? 30))));
-        $hJalan  = max(1, min($tHari, (int)($_POST['hari_berjalan'] ?? ($appData['params']['hari_berjalan'] ?? 24))));
+        $tHari   = max(1, min(31, (int)($_POST['total_hari'] ?? ($appData['params']['total_hari'] ?? 31))));
+        $hJalan  = max(1, min($tHari, (int)($_POST['hari_berjalan'] ?? ($appData['params']['hari_berjalan'] ?? 9))));
         $hHarian = max(1, min(31, (int)($_POST['hari_harian'] ?? $hJalan)));
         $hWo     = max(1, min(31, (int)($_POST['hari_wo'] ?? $hHarian)));
         $rasio   = max(0.5, min(5.0, (float)($_POST['rasio_paid'] ?? ($appData['params']['rasio_paid'] ?? 1.25))));
@@ -1262,23 +1275,26 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'api_s
 
         $targetNama = $appData['sumber']['target'] ?? 'TARGET PER MONTH.xlsx';
         $newTargetUploaded = false;
+        $targetPathUse = $targetActiveFile;
         if (!empty($_FILES['file_target']['name']) && $_FILES['file_target']['error'] === UPLOAD_ERR_OK) {
             $origT = basename((string)$_FILES['file_target']['name']);
             if (strtolower(pathinfo($origT, PATHINFO_EXTENSION)) !== 'xlsx') {
                 throw new RuntimeException('File Target harus .xlsx');
             }
-            if (!move_uploaded_file($_FILES['file_target']['tmp_name'], $targetActiveFile)) {
-                throw new RuntimeException('Gagal menyimpan target_active.xlsx');
+            $tmpTargetSync = $uploadsDir . '/tmp_target_sync_' . time() . '_' . random_int(1000, 9999) . '.xlsx';
+            if (!move_uploaded_file($_FILES['file_target']['tmp_name'], $tmpTargetSync)) {
+                $tmpTargetSync = '';
+                throw new RuntimeException('Gagal menyimpan file Target sementara di server');
             }
+            $targetPathUse = $tmpTargetSync;
             $targetNama = $origT;
             $newTargetUploaded = true;
         }
-        if (!file_exists($targetActiveFile) && file_exists($targetDefaultFile)) {
+        if (!$newTargetUploaded && !file_exists($targetActiveFile) && file_exists($targetDefaultFile)) {
             @copy($targetDefaultFile, $targetActiveFile);
         }
 
         $uploadedProspects = [];
-        $tmpClean = [];
         if (!empty($_FILES['file_prospect']['name'])) {
             $names = (array)$_FILES['file_prospect']['name'];
             $tmps  = (array)$_FILES['file_prospect']['tmp_name'];
@@ -1303,11 +1319,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'api_s
         }
 
         $hasil = execute_server_data_sync([
-            'target_active'             => $targetActiveFile,
+            'target_active'             => $targetPathUse,
             'target_name'               => $targetNama,
+            'fallback_join_target_path' => $targetDefaultFile,
             'sheet_in'                  => $sheetIn,
             'prev_sheet'                => (string)($appData['params']['sheet'] ?? ''),
             'prev_bulan'                => (int)($appData['params']['bulan_ini'] ?? 0),
+            'prev_tahun'                => (int)($appData['params']['tahun'] ?? 0),
             'new_target_uploaded'       => $newTargetUploaded,
             'auto_adjust_day_on_switch' => false,
             'pool_awal'                 => $poolAwal,
@@ -1323,6 +1341,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'api_s
             'pool_active'               => $poolActiveFile,
         ]);
         foreach ($tmpClean as $tf) @unlink($tf);
+        if ($tmpTargetSync !== '' && is_file($tmpTargetSync)) {
+            if (!@rename($tmpTargetSync, $targetActiveFile)) {
+                @copy($tmpTargetSync, $targetActiveFile);
+                @unlink($tmpTargetSync);
+            }
+            $tmpTargetSync = '';
+        }
 
         if ($newTargetUploaded) {
             sync_roles_from_target_php($hasil, $rolesStoreFile, $rolesCfg, $apiP);
@@ -1342,6 +1367,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['action'] ?? '') === 'api_s
             'total_agent' => count($hasil['agent_rows'] ?? []),
         ]);
     } catch (Throwable $e) {
+        foreach ($tmpClean as $tf) @unlink($tf);
+        if ($tmpTargetSync !== '' && is_file($tmpTargetSync)) @unlink($tmpTargetSync);
         http_response_code(400);
         echo json_encode(['ok' => false, 'error' => $e->getMessage()]);
     }
@@ -1570,10 +1597,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     @copy($targetDefaultFile, $targetActiveFile);
                 }
                 $poolNow = load_prospect_pool($poolActiveFile, $poolDefaultFile);
-                $pCur = $appData['params'] ?? ['sheet' => "NOVEMBER'26", 'bulan_lalu' => 10, 'bulan_ini' => 11, 'tahun' => 2026, 'total_hari' => 30, 'hari_berjalan' => 24, 'rasio_paid' => 1.25];
+                $pCur = $appData['params'] ?? ['sheet' => "DESEMBER'26", 'bulan_lalu' => 11, 'bulan_ini' => 12, 'tahun' => 2026, 'total_hari' => 31, 'hari_berjalan' => 9, 'rasio_paid' => 1.25];
                 $hDlmBln = cal_days_in_month_aman((int)$pCur['bulan_ini'], (int)$pCur['tahun']);
                 $tglTargetObj = new DateTimeImmutable(sprintf('%04d-%02d-%02d', (int)$pCur['tahun'], (int)$pCur['bulan_ini'], min((int)$pCur['hari_berjalan'], $hDlmBln)));
-                $targetRows = baca_data_target($targetActiveFile, (string)$pCur['sheet'], $tglTargetObj);
+                $sheetSw = (string)($pCur['sheet'] ?? '');
+                if ($sheetSw === '' || !sheet_target_ada_di_file($targetActiveFile, $sheetSw)) {
+                    $detSw = deteksi_sheet_target_terbaru($targetActiveFile);
+                    $sheetSw = $detSw !== null ? $detSw['sheet'] : (fallback_sheet_target($targetActiveFile) ?? $sheetSw);
+                }
+                $targetRows = baca_data_target($targetActiveFile, $sheetSw, $tglTargetObj, $targetDefaultFile);
                 $dp = hitung_rekap_harian_blm_produktif($poolNow, $targetRows, (int)$pCur['bulan_ini'], (int)$pCur['tahun'], $hariCekIn);
                 $appData['daily_prod_date_label'] = $dp['date_label'];
                 $appData['daily_prod_day'] = $dp['day'];
@@ -1618,13 +1650,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
         if (!in_array($curRole, ['Admin', 'Leader'], true)) {
             $actionStatus = '<div class="alert-err">🚫 Akses Ditolak: Hanya Super Admin dan Sales Leader yang diizinkan mengupdate data di server!</div>';
         } else {
+            $tmpFilesToClean = [];
+            $tmpTargetUpload = '';
             try {
                 $sheetInput   = trim((string)($_POST['sheet_name'] ?? 'AUTO'));
                 $bulanLaluIn  = max(1, min(12, (int)($_POST['bulan_lalu'] ?? 11)));
                 $bulanIniIn   = max(1, min(12, (int)($_POST['bulan_ini'] ?? 12)));
                 $tahunIn      = max(2020, min(2035, (int)($_POST['tahun'] ?? 2026)));
                 $totalHariIn  = max(1, min(31, (int)($_POST['total_hari'] ?? 31)));
-                $hariJalanIn  = max(1, min(31, (int)($_POST['hari_berjalan'] ?? 1)));
+                $hariJalanIn  = max(1, min(31, (int)($_POST['hari_berjalan'] ?? 9)));
                 $hariHarianIn = max(1, min(31, (int)($_POST['hari_harian'] ?? $hariJalanIn)));
                 $hariWoIn     = max(1, min(31, (int)($_POST['hari_wo'] ?? $hariHarianIn)));
                 $rasioPaidIn  = max(0.5, min(5.0, (float)($_POST['rasio_paid'] ?? 1.25)));
@@ -1635,26 +1669,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
 
                 $targetNama = $appData['sumber']['target'] ?? 'TARGET PER MONTH.xlsx';
                 $newTargetUploaded = false;
+                $targetPathUse = $targetActiveFile;
                 if (!empty($_FILES['file_target']['name']) && $_FILES['file_target']['error'] === UPLOAD_ERR_OK) {
                     $origTarget = basename((string)$_FILES['file_target']['name']);
                     if (strtolower(pathinfo($origTarget, PATHINFO_EXTENSION)) !== 'xlsx') {
                         throw new RuntimeException('File Target harus berformat .xlsx.');
                     }
-                    if (!move_uploaded_file($_FILES['file_target']['tmp_name'], $targetActiveFile)) {
-                        throw new RuntimeException('Gagal menyimpan file Target ke folder server.');
+                    $tmpTargetUpload = $uploadsDir . '/tmp_target_' . time() . '_' . random_int(1000, 9999) . '.xlsx';
+                    if (!move_uploaded_file($_FILES['file_target']['tmp_name'], $tmpTargetUpload)) {
+                        $tmpTargetUpload = '';
+                        throw new RuntimeException('Gagal menyimpan file Target sementara ke folder server.');
                     }
+                    $targetPathUse = $tmpTargetUpload;
                     $targetNama = $origTarget;
                     $newTargetUploaded = true;
                 }
-                if (!file_exists($targetActiveFile) && file_exists($targetDefaultFile)) {
+                if (!$newTargetUploaded && !file_exists($targetActiveFile) && file_exists($targetDefaultFile)) {
                     @copy($targetDefaultFile, $targetActiveFile);
                 }
-                if (!file_exists($targetActiveFile)) {
+                if (!file_exists($targetPathUse)) {
                     throw new RuntimeException('File Target (.xlsx) belum tersedia di server.');
                 }
 
                 $uploadedProspects = [];
-                $tmpFilesToClean = [];
                 if (!empty($_FILES['file_prospect']['name'])) {
                     $names = (array)$_FILES['file_prospect']['name'];
                     $tmps  = (array)$_FILES['file_prospect']['tmp_name'];
@@ -1683,11 +1720,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                 }
 
                 $hasilBaru = execute_server_data_sync([
-                    'target_active'             => $targetActiveFile,
+                    'target_active'             => $targetPathUse,
                     'target_name'               => $targetNama,
+                    'fallback_join_target_path' => $targetDefaultFile,
                     'sheet_in'                  => $sheetInput,
                     'prev_sheet'                => (string)($appData['params']['sheet'] ?? ''),
                     'prev_bulan'                => (int)($appData['params']['bulan_ini'] ?? 0),
+                    'prev_tahun'                => (int)($appData['params']['tahun'] ?? 0),
                     'new_target_uploaded'       => $newTargetUploaded,
                     'auto_adjust_day_on_switch' => true,
                     'pool_awal'                 => $existingPool,
@@ -1703,6 +1742,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     'pool_active'               => $poolActiveFile,
                 ]);
                 foreach ($tmpFilesToClean as $tf) @unlink($tf);
+                if ($tmpTargetUpload !== '' && is_file($tmpTargetUpload)) {
+                    if (!@rename($tmpTargetUpload, $targetActiveFile)) {
+                        @copy($tmpTargetUpload, $targetActiveFile);
+                        @unlink($tmpTargetUpload);
+                    }
+                    $tmpTargetUpload = '';
+                }
 
                 if ($newTargetUploaded || ($hasilBaru['params']['sheet'] ?? '') !== ($appData['params']['sheet'] ?? '')) {
                     sync_roles_from_target_php($hasilBaru, $rolesStoreFile, $rolesCfg, $saKeyUpload);
@@ -1730,6 +1776,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['action'])) {
                     . '📅 Cek Harian: <b>' . htmlspecialchars($hasilBaru['daily_prod_date_label'] ?? '') . '</b> | '
                     . '🛠️ WO Today: <b>' . (int)($hasilBaru['wo_summary']['wo_today_totals']['total'] ?? 0) . '</b> / Waiting: <b>' . (int)($hasilBaru['wo_summary']['waiting_wo_total'] ?? 0) . '</b> (Back To Sales: <b>' . (int)($hasilBaru['wo_summary']['back_to_sales_total'] ?? 0) . '</b>) / Besok: <b>' . (int)($hasilBaru['wo_summary']['wo_besok_total'] ?? 0) . '</b></div>';
             } catch (Throwable $e) {
+                foreach ($tmpFilesToClean as $tf) @unlink($tf);
+                if ($tmpTargetUpload !== '' && is_file($tmpTargetUpload)) @unlink($tmpTargetUpload);
                 $actionStatus = '<div class="alert-err">❌ <b>Gagal Memproses Data Excel:</b> ' . htmlspecialchars($e->getMessage()) . '</div>';
             }
         }
@@ -2631,7 +2679,7 @@ $authUser = $_SESSION['auth_user'] ?? null;
                 <div>
                     <h3 style="margin:0; color:#1e3a8a;">📂 Pusat Update Data Langsung di Server (Tanpa Buka Docker)</h3>
                     <p style="margin:4px 0 0 0; font-size:0.84rem; color:#475569;">
-                        Upload file <b>TARGET PER MONTH (.xlsx)</b> dan/atau <b>list_prospect (.xls / .xlsx / .csv)</b>, atau ubah tanggal berjalan. Perubahan langsung tersimpan permanen di server <code>laporantelesalesoxygen.my.id</code>.
+                        Upload file Target (<b>TARGET PER MONTH.xlsx</b> maupun <b>TARGET DESEMBER.xlsx</b> format per-leader) dan/atau <b>list_prospect (.xls / .xlsx / .csv)</b>, atau ubah tanggal berjalan. Perubahan langsung tersimpan permanen di server <code>laporantelesalesoxygen.my.id</code>.
                     </p>
                 </div>
                 <form method="post" style="margin:0;" onsubmit="return confirm('Kembalikan data server ke dataset default?');">
@@ -2650,7 +2698,7 @@ $authUser = $_SESSION['auth_user'] ?? null;
                         <label style="font-size:0.83rem;"><b>1️⃣ Upload File Target (<code>.xlsx</code>) — Opsional:</b></label>
                         <input type="file" name="file_target" accept=".xlsx" onchange="if(this.files && this.files.length){var s=document.getElementById('sel-sheet-target'); if(s) s.value='AUTO';}">
                         <div style="font-size:0.76rem; color:#475569; margin-top:-6px;">
-                            Aktif di server: <b><?= htmlspecialchars((string)($sumberCur['target'] ?? 'TARGET PER MONTH.xlsx')) ?></b> (otomatis deteksi sheet bulan terbaru)
+                            Aktif di server: <b><?= htmlspecialchars((string)($sumberCur['target'] ?? 'TARGET PER MONTH.xlsx')) ?></b> (support format Master &amp; per-Leader)
                         </div>
                     </div>
                     <div>
@@ -4823,7 +4871,7 @@ $authUser = $_SESSION['auth_user'] ?? null;
     with zipfile.ZipFile(PATH_ZIP, "w", zipfile.ZIP_DEFLATED) as zf:
         for root, _, files in os.walk(FOLDER_CPANEL):
             for file in files:
-                if file.startswith("tmp_prospect_") or file in (".waf_ratelimit.json", "security_audit.log"):
+                if file.startswith(("tmp_prospect_", "tmp_target_", "tmp_sync_")) or file in (".waf_ratelimit.json", "security_audit.log"):
                     continue
                 abs_p = os.path.join(root, file)
                 rel_p = os.path.relpath(abs_p, FOLDER_CPANEL).replace("\\", "/")

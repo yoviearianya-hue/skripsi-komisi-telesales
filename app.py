@@ -383,18 +383,30 @@ ALIAS_NAMA_LEADER = {
 TEAM_EXCEL_KE_LEADER = {
     "A N I S": "Anis Anggraini",
     "ANIS": "Anis Anggraini",
+    "ANIS ANGGRAINI": "Anis Anggraini",
     "F A H R U L": "Fahrul Amrin",
     "FAHRUL": "Fahrul Amrin",
+    "FAHRUL AMRIN": "Fahrul Amrin",
     "YOVI": "Yovi Arian",
+    "YOVI ARIAN": "Yovi Arian",
     "TIARA": "Tiara Muna Dayuningtyas",
+    "TIARA MUNA DAYUNINGTYAS": "Tiara Muna Dayuningtyas",
     "YUDA IRAWAN": "Yudha Irawan",
     "YUDHA IRAWAN": "Yudha Irawan",
     "TIKA": "Tika Saraswati",
+    "TIKA SARASWATI": "Tika Saraswati",
     "ALFIAN": "Alfian Bagus Setiawan",
+    "ALFIAN BAGUS SETIAWAN": "Alfian Bagus Setiawan",
     "HARO": "Muhammad Rezky Jaladara",
+    "MUHAMMAD REZKY JALADARA": "Muhammad Rezky Jaladara",
+    "MUHAMMAD REZKY JALADARA (MST)": "Muhammad Rezky Jaladara",
     "FIRLY": "Firliansyah",
+    "FIRLI": "Firliansyah",
+    "FIRLIANSYAH": "Firliansyah",
     "JAROT": "Jarot Arie Sasmita",
+    "JAROT ARIE SASMITA": "Jarot Arie Sasmita",
     "EZA": "Eka Hardiansyah",
+    "EKA HARDIANSYAH": "Eka Hardiansyah",
 }
 
 AGEN_TOMMY_KE_FIRLY = {
@@ -463,8 +475,30 @@ def bersihkan_nama_leader(nama_ldr: object) -> str:
     """Menormalisasi nama Sales Leader agar konsisten dengan tabel laporan."""
     if pd.isna(nama_ldr):
         return ""
-    teks = re.sub(r"\s+", " ", str(nama_ldr)).strip()
-    return ALIAS_NAMA_LEADER.get(teks.upper(), teks)
+    teks = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", str(nama_ldr))
+    teks = re.sub(r"\s+", " ", teks).strip()
+    up = teks.upper()
+    if up in ALIAS_NAMA_LEADER:
+        return ALIAS_NAMA_LEADER[up]
+    if up in TEAM_EXCEL_KE_LEADER:
+        return TEAM_EXCEL_KE_LEADER[up]
+    return teks
+
+
+def normalisasi_leader_target_py(nama_ldr: object) -> str:
+    """Menormalisasi nama team/leader dari sheet Target (format TEAM maupun format per-leader)."""
+    if pd.isna(nama_ldr):
+        return ""
+    teks = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", str(nama_ldr))
+    teks = re.sub(r"\s+", " ", teks).strip()
+    if not teks:
+        return ""
+    up = teks.upper()
+    if up in TEAM_EXCEL_KE_LEADER:
+        return TEAM_EXCEL_KE_LEADER[up]
+    if up in ALIAS_NAMA_LEADER:
+        return ALIAS_NAMA_LEADER[up]
+    return teks.title() if teks == up else teks
 
 
 def parse_tanggal_join(val: object) -> datetime.date | None:
@@ -595,14 +629,16 @@ _MAP_BULAN_SHEET = {
 
 
 def parse_bulan_sheet_target_py(nama_sheet: str) -> dict | None:
-    """Mengurai nama sheet Target bulanan (mis. DESEMBER'26 -> bulan=12, tahun=2026, total_hari=31)."""
+    """Mengurai nama sheet Target bulanan (mis. DESEMBER'26 / TARGET DESEMBER 2026 -> bulan=12, tahun=2026, total_hari=31)."""
     up = re.sub(r"\s+", " ", str(nama_sheet or "").strip()).upper()
     if not up:
         return None
     for skip in ("ACHIEVEMENT", "SCHEDULE", "PERFORMANCE", "NO NAME", "SHEET"):
         if up.startswith(skip):
             return None
-    m = re.search(r"([A-Z]+)\s*['\-]?\s*(\d{2,4})", up)
+    up_clean = re.sub(r"['’`_\-/]+", " ", up)
+    up_clean = re.sub(r"\s+", " ", up_clean).strip()
+    m = re.search(r"\b([A-Z]+)\s*(\d{2,4})\b", up_clean)
     if not m or m.group(1) not in _MAP_BULAN_SHEET:
         return None
     bulan = _MAP_BULAN_SHEET[m.group(1)]
@@ -642,31 +678,244 @@ def deteksi_sheet_target_terbaru_py(sumber_target) -> dict | None:
     return terbaik
 
 
+def _ekstrak_peta_join_master_py(fallback_path: str) -> dict[str, object]:
+    """Mengekstrak peta [Agent_Key -> tanggal join] dari workbook master untuk melengkapi format Target ringkas."""
+    if not fallback_path or not os.path.isfile(fallback_path):
+        return {}
+    det = deteksi_sheet_target_terbaru_py(fallback_path)
+    sh = det["sheet"] if det else "DESEMBER'26"
+    try:
+        df_m = pd.read_excel(fallback_path, sheet_name=sh, header=None)
+    except Exception:
+        return {}
+    peta: dict[str, object] = {}
+    in_block = False
+    for r in range(len(df_m)):
+        c0 = str(df_m.iloc[r, 0]).strip() if pd.notna(df_m.iloc[r, 0]) else ""
+        c1 = df_m.iloc[r, 1] if df_m.shape[1] > 1 else np.nan
+        c2 = str(df_m.iloc[r, 2]).strip().upper() if df_m.shape[1] > 2 and pd.notna(df_m.iloc[r, 2]) else ""
+        c3 = str(df_m.iloc[r, 3]).strip() if df_m.shape[1] > 3 and pd.notna(df_m.iloc[r, 3]) else ""
+        if c0.upper() == "TEAM" and c3.upper() == "NAMA":
+            in_block = True
+            continue
+        if not in_block:
+            continue
+        if c0.upper() == "TOTAL" or c3.upper() == "TOTAL" or "TARGET" in c2:
+            in_block = False
+            continue
+        if not c3 or c3.upper() in ("NAN", "NAMA", "REGULER", "TOTAL"):
+            continue
+        if parse_tanggal_join(c1) is not None:
+            k = bersihkan_nama_agen(c3)
+            if k and k != "VACANT" and k not in peta:
+                peta[k] = c1
+    return peta
+
+
+def _baca_data_target_format_ringkas_py(
+    df_raw: pd.DataFrame,
+    tgl_acuan: datetime.date,
+) -> list[dict]:
+    """Parser Format B (ringkas per-leader seperti TARGET DESEMBER.xlsx: Sales Name | Level | Target All | Reguler | Yearly)."""
+    baris_target: list[dict] = []
+    pending_leader = ""
+    curr_leader = ""
+    in_block = False
+    vacant_counter = 0
+    cols: dict[str, int | None] = {}
+    max_cols = min(df_raw.shape[1], 20)
+
+    def _deteksi_header(r_idx: int) -> dict[str, int | None] | None:
+        m: dict[str, int | None] = {
+            "name": None,
+            "level": None,
+            "all": None,
+            "reg": None,
+            "yr": None,
+            "join": None,
+            "daily": None,
+            "leader": None,
+        }
+        for c_idx in range(max_cols):
+            val = df_raw.iloc[r_idx, c_idx]
+            if pd.isna(val):
+                continue
+            lbl = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", str(val))
+            lbl = re.sub(r"\s+", " ", lbl).strip().upper()
+            if not lbl:
+                continue
+            if m["name"] is None and lbl in ("SALES NAME", "SALESNAME", "NAMA SALES", "NAMA AGENT", "NAMA AGEN", "AGENT NAME", "NAMA"):
+                m["name"] = c_idx
+            elif m["level"] is None and lbl in ("LEVEL", "JABATAN", "GRADE"):
+                m["level"] = c_idx
+            elif m["all"] is None and lbl in ("TARGET ALL", "TOTAL TARGET", "TARGET TOTAL", "TARGET", "ALL"):
+                m["all"] = c_idx
+            elif m["reg"] is None and lbl in ("REGULER", "REGULAR", "TARGET REGULER", "REG"):
+                m["reg"] = c_idx
+            elif m["yr"] is None and lbl in ("YEARLY", "TARGET YEARLY", "YR"):
+                m["yr"] = c_idx
+            elif m["join"] is None and lbl in ("TANGGAL JOIN", "TGL JOIN", "JOIN DATE", "JOIN", "MASA KERJA"):
+                m["join"] = c_idx
+            elif m["daily"] is None and lbl in ("DAILY PAID", "DAILY", "PAID / HARI"):
+                m["daily"] = c_idx
+            elif m["leader"] is None and lbl in ("SALES LEADER", "LEADER", "TEAM", "TIM"):
+                m["leader"] = c_idx
+        punya_target = any(m[k] is not None for k in ("all", "reg", "yr"))
+        if m["name"] is not None and (m["level"] is not None or punya_target):
+            return m
+        return None
+
+    for r in range(len(df_raw)):
+        hdr = _deteksi_header(r)
+        if hdr is not None:
+            cols = hdr
+            in_block = True
+            if pending_leader:
+                curr_leader = normalisasi_leader_target_py(pending_leader)
+                pending_leader = ""
+            continue
+
+        non_empty = []
+        for c_idx in range(min(df_raw.shape[1], 16)):
+            v = df_raw.iloc[r, c_idx]
+            if pd.isna(v):
+                continue
+            s = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", str(v))
+            s = re.sub(r"\s+", " ", s).strip()
+            if s:
+                non_empty.append((c_idx, v, s))
+        if not non_empty:
+            continue
+
+        first_raw = non_empty[0][1]
+        first_str = non_empty[0][2]
+        first_up = first_str.upper()
+
+        if first_up in ("TOTAL", "GRAND TOTAL", "SUBTOTAL") or first_up.startswith("TOTAL "):
+            in_block = False
+            pending_leader = ""
+            continue
+
+        if len(non_empty) == 1 and pd.isna(pd.to_numeric(first_raw, errors="coerce")):
+            if not first_up.startswith("TARGET") and not first_up.startswith("REKAP") and first_up not in ("SALES NAME", "LEVEL", "NAMA", "TEAM"):
+                pending_leader = first_str
+                in_block = False
+                continue
+
+        if not in_block or not cols or cols.get("name") is None:
+            continue
+
+        idx_name = int(cols["name"])
+        raw_name_val = df_raw.iloc[r, idx_name]
+        raw_name = re.sub(r"[\u200b-\u200f\u2060\ufeff]", "", str(raw_name_val)).strip() if pd.notna(raw_name_val) else ""
+        raw_name_up = re.sub(r"\s+", " ", raw_name).upper()
+        if not raw_name_up or raw_name_up in ("NAN", "NONE", "NAMA", "SALES NAME", "SALESNAME", "TOTAL", "GRAND TOTAL", "SUBTOTAL"):
+            if raw_name_up in ("TOTAL", "GRAND TOTAL"):
+                in_block = False
+            continue
+
+        c_all = pd.to_numeric(df_raw.iloc[r, cols["all"]], errors="coerce") if cols["all"] is not None else np.nan
+        c_reg = pd.to_numeric(df_raw.iloc[r, cols["reg"]], errors="coerce") if cols["reg"] is not None else np.nan
+        c_yr = pd.to_numeric(df_raw.iloc[r, cols["yr"]], errors="coerce") if cols["yr"] is not None else np.nan
+        if pd.isna(c_all) and pd.isna(c_reg) and pd.isna(c_yr):
+            continue
+
+        lvl_val = df_raw.iloc[r, cols["level"]] if cols["level"] is not None else np.nan
+        lvl = re.sub(r"\s+", " ", str(lvl_val)).strip().upper() if pd.notna(lvl_val) else ""
+        c_join = df_raw.iloc[r, cols["join"]] if cols["join"] is not None else np.nan
+        c_daily = pd.to_numeric(df_raw.iloc[r, cols["daily"]], errors="coerce") if cols["daily"] is not None else np.nan
+
+        if cols["leader"] is not None:
+            ldr_v = df_raw.iloc[r, cols["leader"]]
+            if pd.notna(ldr_v):
+                ldr_s = re.sub(r"\s+", " ", str(ldr_v)).strip()
+                if ldr_s and ldr_s.upper() not in ("NAN", "NONE", "TEAM", "LEADER", "SALES LEADER"):
+                    curr_leader = normalisasi_leader_target_py(ldr_s)
+
+        if pd.notna(c_reg) or pd.notna(c_yr):
+            reg_val = int(round(float(c_reg))) if pd.notna(c_reg) else 0
+            yr_val = int(round(float(c_yr))) if pd.notna(c_yr) else 0
+            if lvl == "PROBATION III" and reg_val == 33:
+                reg_val = 38
+            elif lvl == "PROBATION II" and reg_val == 23:
+                reg_val = 32 if "DENSON" in raw_name_up else 33
+            target_all_val = int(round(float(c_all))) if (pd.notna(c_all) and int(round(float(c_all))) > 0) else (reg_val + yr_val)
+            if pd.isna(c_reg) and pd.notna(c_all) and target_all_val >= yr_val:
+                reg_val = target_all_val - yr_val
+        else:
+            target_all_val = int(round(float(c_all)))
+            reg_val = target_all_val
+            yr_val = 0
+
+        daily_paid_val = int(round(float(c_daily))) if pd.notna(c_daily) else (3 if target_all_val >= 55 else 2)
+        nama_clean = bersihkan_nama_agen(raw_name)
+        ldr_default = curr_leader if curr_leader else "Tanpa Leader"
+
+        if nama_clean == "VACANT":
+            vacant_counter += 1
+            key_agent = f"VACANT__{ldr_default}__{vacant_counter}"
+            tampil_nama = "Vacant"
+        else:
+            key_agent = nama_clean
+            tampil_nama = re.sub(r"\s+", " ", raw_name).title()
+
+        baris_target.append(
+            {
+                "Agent_Key": key_agent,
+                "Nama_Tampil": tampil_nama,
+                "Leader_Default": ldr_default,
+                "Masa Kerja": hitung_masa_kerja_excel(c_join, tgl_acuan, nama_clean),
+                "Level": lvl if lvl else "-",
+                "Target Reguler": reg_val,
+                "Target Yearly": yr_val,
+                "TARGET ALL": target_all_val,
+                "Daily Paid Normal": daily_paid_val,
+            }
+        )
+    return baris_target
+
+
 def baca_data_target_excel(
     sumber_target,
     nama_sheet: str = "DESEMBER'26",
     tgl_acuan: datetime.date = datetime.date(2026, 12, 1),
+    fallback_join_path: str | None = None,
 ) -> pd.DataFrame:
-    """Membaca Data Target dari file TARGET PER MONTH.xlsx:
+    """Membaca Data Target dari file Excel Target (.xlsx).
 
-    Mengekstrak blok TEAM (Leader Default), Nama Agent, Masa Kerja (DATEDIF),
-    Level, Target Reguler, Target Yearly, TARGET ALL (Reguler + Yearly), & Daily Paid.
+    Mendukung otomatis 2 format:
+      1. Format Master Multi-Sheet (TARGET PER MONTH.xlsx: blok TEAM ... NAMA)
+      2. Format Ringkas Per-Leader (TARGET DESEMBER.xlsx: [Nama Leader] + Sales Name | Level | Target All | Reguler | Yearly)
     """
     if not isinstance(sumber_target, str):
         sumber_target.seek(0)
 
-    df_raw = pd.read_excel(
-        sumber_target,
-        sheet_name=nama_sheet.strip(),
-        header=None,
-    )
+    sheet_pakai = str(nama_sheet or "").strip()
+    try:
+        df_raw = pd.read_excel(
+            sumber_target,
+            sheet_name=sheet_pakai,
+            header=None,
+        )
+    except Exception:
+        # Fallback pintar jika nama sheet yang diminta tidak ada di file baru (mis. upload 1-sheet TARGET DESEMBER.xlsx)
+        if not isinstance(sumber_target, str):
+            sumber_target.seek(0)
+        det_fb = deteksi_sheet_target_terbaru_py(sumber_target)
+        if not isinstance(sumber_target, str):
+            sumber_target.seek(0)
+        df_raw = pd.read_excel(
+            sumber_target,
+            sheet_name=det_fb["sheet"] if det_fb else 0,
+            header=None,
+        )
 
     baris_target = []
     curr_team = ""
     in_block = False
     vacant_counter = 0
 
-    for r in range(11, len(df_raw)):
+    for r in range(len(df_raw)):
         c0 = (
             str(df_raw.iloc[r, 0]).strip()
             if pd.notna(df_raw.iloc[r, 0])
@@ -732,7 +981,7 @@ def baca_data_target_excel(
         )
 
         nama_clean = bersihkan_nama_agen(c3)
-        ldr_default = TEAM_EXCEL_KE_LEADER.get(curr_team, curr_team.title())
+        ldr_default = TEAM_EXCEL_KE_LEADER.get(curr_team, normalisasi_leader_target_py(curr_team))
         if curr_team == "TOMMY":
             ldr_default = (
                 "Firliansyah"
@@ -766,6 +1015,40 @@ def baca_data_target_excel(
                 "Daily Paid Normal": daily_paid_val,
             }
         )
+
+    # Fallback otomatis ke Format B (file Target ringkas per-leader seperti TARGET DESEMBER.xlsx)
+    if not baris_target:
+        baris_target = _baca_data_target_format_ringkas_py(df_raw, tgl_acuan)
+
+    if not baris_target:
+        return pd.DataFrame(
+            columns=[
+                "Agent_Key",
+                "Nama_Tampil",
+                "Leader_Default",
+                "Masa Kerja",
+                "Level",
+                "Target Reguler",
+                "Target Yearly",
+                "TARGET ALL",
+                "Daily Paid Normal",
+            ]
+        )
+
+    # Lengkapi Masa Kerja dari file Target master bila format ringkas tanpa kolom tanggal join
+    fb_path = fallback_join_path if fallback_join_path is not None else DEFAULT_TARGET_PATH
+    if fb_path and os.path.isfile(fb_path):
+        butuh_join = any(
+            item["Masa Kerja"] == "-" and "VACANT" not in str(item["Agent_Key"]).upper()
+            for item in baris_target
+        )
+        if butuh_join:
+            peta_join = _ekstrak_peta_join_master_py(fb_path)
+            if peta_join:
+                for item in baris_target:
+                    ak = str(item["Agent_Key"])
+                    if item["Masa Kerja"] == "-" and ak in peta_join:
+                        item["Masa Kerja"] = hitung_masa_kerja_excel(peta_join[ak], tgl_acuan, ak)
 
     return (
         pd.DataFrame(baris_target)
@@ -4127,10 +4410,10 @@ with tab_utama:
                         "SALES NAME": r["SALES NAME"],
                         "LEVEL": r["LEVEL"],
                         "TARGET ALL": int(r["TARGET ALL"]),
-                        "SA NOV Saat Ini": int(r["SA NOV"]),
-                        "PAID NOV Saat Ini": int(r["PAID NOV"]),
+                        f"SA {kode_bln_ini} Saat Ini": int(r["SA NOV"]),
+                        f"PAID {kode_bln_ini} Saat Ini": int(r["PAID NOV"]),
                         "PERSENTASE Saat Ini": f"{pct_now}%",
-                        f"Target MTD ({hari_berjalan_int} Nov)": f"{target_persen_mtd}% ({int(r['Target_SA_MTD'])} SA)",
+                        f"Target MTD ({hari_berjalan_int} {nama_bln_tampil})": f"{target_persen_mtd}% ({int(r['Target_SA_MTD'])} SA)",
                         "Kurang vs MTD": f"-{target_persen_mtd - pct_now}% (Kurang {int(r['Kurang_SA_MTD'])} SA)",
                         "Sisa SA ke 100%": int(r["Sisa_SA_Bulanan"]),
                         "Harus Paid / Hari": f"{int(r['Harus_Paid_Per_Hari_Bulat'])} Paid / Hari ({float(r['Harus_Paid_Per_Hari_Desimal']):.2f}/hr)",

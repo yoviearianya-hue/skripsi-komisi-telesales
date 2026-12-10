@@ -42,18 +42,30 @@ const ALIAS_NAMA_LEADER = [
 const TEAM_EXCEL_KE_LEADER = [
     'A N I S' => 'Anis Anggraini',
     'ANIS' => 'Anis Anggraini',
+    'ANIS ANGGRAINI' => 'Anis Anggraini',
     'F A H R U L' => 'Fahrul Amrin',
     'FAHRUL' => 'Fahrul Amrin',
+    'FAHRUL AMRIN' => 'Fahrul Amrin',
     'YOVI' => 'Yovi Arian',
+    'YOVI ARIAN' => 'Yovi Arian',
     'TIARA' => 'Tiara Muna Dayuningtyas',
+    'TIARA MUNA DAYUNINGTYAS' => 'Tiara Muna Dayuningtyas',
     'YUDA IRAWAN' => 'Yudha Irawan',
     'YUDHA IRAWAN' => 'Yudha Irawan',
     'TIKA' => 'Tika Saraswati',
+    'TIKA SARASWATI' => 'Tika Saraswati',
     'ALFIAN' => 'Alfian Bagus Setiawan',
+    'ALFIAN BAGUS SETIAWAN' => 'Alfian Bagus Setiawan',
     'HARO' => 'Muhammad Rezky Jaladara',
+    'MUHAMMAD REZKY JALADARA' => 'Muhammad Rezky Jaladara',
+    'MUHAMMAD REZKY JALADARA (MST)' => 'Muhammad Rezky Jaladara',
     'FIRLY' => 'Firliansyah',
+    'FIRLI' => 'Firliansyah',
+    'FIRLIANSYAH' => 'Firliansyah',
     'JAROT' => 'Jarot Arie Sasmita',
+    'JAROT ARIE SASMITA' => 'Jarot Arie Sasmita',
     'EZA' => 'Eka Hardiansyah',
+    'EKA HARDIANSYAH' => 'Eka Hardiansyah',
 ];
 
 const AGEN_TOMMY_KE_FIRLY = [
@@ -151,8 +163,34 @@ function normalisasi_nama_leader($nama): string
     if ($nama === null) {
         return '';
     }
-    $teks = rapatkan_spasi((string)$nama);
-    return ALIAS_NAMA_LEADER[u_upper($teks)] ?? $teks;
+    $teks = rapatkan_spasi(hapus_zero_width((string)$nama));
+    $up = u_upper($teks);
+    if (isset(ALIAS_NAMA_LEADER[$up])) {
+        return ALIAS_NAMA_LEADER[$up];
+    }
+    if (isset(TEAM_EXCEL_KE_LEADER[$up])) {
+        return TEAM_EXCEL_KE_LEADER[$up];
+    }
+    return $teks;
+}
+
+function normalisasi_leader_target($nama): string
+{
+    if ($nama === null) {
+        return '';
+    }
+    $teks = rapatkan_spasi(hapus_zero_width((string)$nama));
+    if ($teks === '') {
+        return '';
+    }
+    $up = u_upper($teks);
+    if (isset(TEAM_EXCEL_KE_LEADER[$up])) {
+        return TEAM_EXCEL_KE_LEADER[$up];
+    }
+    if (isset(ALIAS_NAMA_LEADER[$up])) {
+        return ALIAS_NAMA_LEADER[$up];
+    }
+    return ($teks === $up) ? u_title($teks) : $teks;
 }
 
 /** Setara str(x) Python untuk nilai sel Excel (float bulat -> "55.0"). */
@@ -340,7 +378,9 @@ function parse_bulan_sheet_target(string $namaSheet): ?array
         'NOVEMBER' => 11, 'NOPEMBER' => 11, 'NOV' => 11,
         'DESEMBER' => 12, 'DECEMBER' => 12, 'DES' => 12, 'DEC' => 12,
     ];
-    if (!preg_match("/([A-Z]+)\s*['\-]?\s*(\d{2,4})/", $up, $m)) {
+    $upClean = preg_replace("/['’`_\\-\\/]+/u", ' ', $up);
+    $upClean = rapatkan_spasi((string)$upClean);
+    if (!preg_match('/\b([A-Z]+)\s*(\d{2,4})\b/', $upClean, $m)) {
         return null;
     }
     $blnKey = $m[1];
@@ -423,6 +463,69 @@ function deteksi_sheet_target_terbaru(string $path): ?array
         $idx++;
     }
     return $terbaik;
+}
+
+/** @return list<string> Semua nama sheet asli di file .xlsx. */
+function xlsx_semua_nama_sheet(string $path): array
+{
+    if (!is_file($path)) {
+        return [];
+    }
+    try {
+        $zip = xlsx_buka($path);
+        $sheets = xlsx_daftar_sheet($zip);
+        $zip->close();
+        return array_keys($sheets);
+    } catch (Throwable $e) {
+        return [];
+    }
+}
+
+/** Fallback memilih sheet pertama/terakhir yang layak dibaca jika nama sheet tidak mengandung bulan+tahun. */
+function fallback_sheet_target(string $path): ?string
+{
+    $all = xlsx_semua_nama_sheet($path);
+    if (!$all) {
+        return null;
+    }
+    foreach (array_reverse($all) as $nm) {
+        $up = u_upper(trim($nm));
+        $skip = false;
+        foreach (['ACHIEVEMENT', 'SCHEDULE', 'PERFORMANCE', 'NO NAME'] as $p) {
+            if (str_starts_with($up, $p)) {
+                $skip = true;
+                break;
+            }
+        }
+        if (!$skip) {
+            return $nm;
+        }
+    }
+    return $all[0];
+}
+
+/** Memeriksa apakah nama sheet diminta cocok (eksak / case-insensitive / prefix) pada workbook. */
+function sheet_target_ada_di_file(string $path, string $namaSheet): bool
+{
+    $diminta = trim($namaSheet);
+    if ($diminta === '' || !is_file($path)) {
+        return false;
+    }
+    $all = xlsx_semua_nama_sheet($path);
+    foreach ($all as $nm) {
+        if ($nm === $diminta || u_lower(trim($nm)) === u_lower($diminta)) {
+            return true;
+        }
+    }
+    $dimUp = u_upper($diminta);
+    foreach ($all as $nm) {
+        $nmUp = u_upper(trim($nm));
+        if ((str_starts_with($nmUp, $dimUp . "'") || str_starts_with($nmUp, $dimUp . ' '))
+            && !str_contains($nmUp, 'ACHIEVEMENT') && !str_contains($nmUp, 'SCHEDULE')) {
+            return true;
+        }
+    }
+    return false;
 }
 
 /** Mengembalikan hari kalender terbesar yang ada di data prospect pada bulan & tahun aktif. */
@@ -788,10 +891,265 @@ function hitung_masa_kerja($valJoin, DateTimeImmutable $tglAcuan, string $namaAg
 }
 
 /**
- * Membaca Data Target (setara baca_data_target_excel Python).
+ * Mengekstrak peta [Agent_Key => nilai tanggal join mentah] dari file Target master
+ * untuk melengkapi kolom Masa Kerja saat user mengupload file Target ringkas (tanpa kolom Join Date).
+ * @return array<string,mixed>
+ */
+function ekstrak_peta_tanggal_join(string $path): array
+{
+    if ($path === '' || !is_file($path)) {
+        return [];
+    }
+    $det = deteksi_sheet_target_terbaru($path);
+    $sh = $det !== null ? $det['sheet'] : fallback_sheet_target($path);
+    if ($sh === null) {
+        return [];
+    }
+    try {
+        $sheets = null;
+        $raw = xlsx_baca_sheet($path, $sh, $sheets);
+    } catch (Throwable $e) {
+        return [];
+    }
+    $jumlahBaris = $raw ? (max(array_keys($raw)) + 1) : 0;
+    $peta = [];
+    $inBlock = false;
+    for ($r = 0; $r < $jumlahBaris; $r++) {
+        $row = $raw[$r] ?? [];
+        $c0 = trim(py_str($row[0] ?? null));
+        $c1 = $row[1] ?? null;
+        $c2 = u_upper(trim(py_str($row[2] ?? null)));
+        $c3 = trim(py_str($row[3] ?? null));
+        if (u_upper($c0) === 'TEAM' && u_upper($c3) === 'NAMA') {
+            $inBlock = true;
+            continue;
+        }
+        if (!$inBlock) {
+            continue;
+        }
+        if (u_upper($c0) === 'TOTAL' || u_upper($c3) === 'TOTAL' || strpos($c2, 'TARGET') !== false) {
+            $inBlock = false;
+            continue;
+        }
+        if ($c3 === '' || in_array(u_upper($c3), ['NAN', 'NAMA', 'REGULER', 'TOTAL'], true)) {
+            continue;
+        }
+        if ($c1 !== null && parse_tanggal_join($c1) !== null) {
+            $k = normalisasi_nama_agen($c3);
+            if ($k !== '' && $k !== 'VACANT' && !isset($peta[$k])) {
+                $peta[$k] = $c1;
+            }
+        }
+    }
+    return $peta;
+}
+
+/**
+ * Parser Format B: File Target ringkas per-leader (mis. TARGET DESEMBER.xlsx — sheet "TARGET DESEMBER 2026"):
+ *   Baris Leader : [Nama Leader, null, ...]
+ *   Baris Header : [Sales Name, Level, Target All, Reguler, Yearly] (urutan kolom fleksibel)
+ *   Baris Agen   : [Nama Agen / Vacant, Level, Target All, Reguler, Yearly]
+ *   Baris Total  : [Total, null, ...]
  * @return list<array<string,mixed>>
  */
-function baca_data_target(string $path, string $namaSheet, DateTimeImmutable $tglAcuan): array
+function baca_data_target_format_ringkas(array $raw, DateTimeImmutable $tglAcuan): array
+{
+    $jumlahBaris = $raw ? (max(array_keys($raw)) + 1) : 0;
+    $hasil = [];
+    $sudahAda = [];
+    $pendingLeader = '';
+    $currLeader = '';
+    $inBlock = false;
+    $vacant = 0;
+    $cols = [];
+
+    $cocokHeader = static function (array $row): ?array {
+        $map = [
+            'name' => null,
+            'level' => null,
+            'all' => null,
+            'reg' => null,
+            'yr' => null,
+            'join' => null,
+            'daily' => null,
+            'leader' => null,
+        ];
+        foreach ($row as $kIdx => $val) {
+            if (!is_int($kIdx) || $kIdx > 20 || $val === null) {
+                continue;
+            }
+            $lbl = rapatkan_spasi(u_upper(hapus_zero_width(py_str($val))));
+            if ($lbl === '') {
+                continue;
+            }
+            if ($map['name'] === null && in_array($lbl, ['SALES NAME', 'SALESNAME', 'NAMA SALES', 'NAMA AGENT', 'NAMA AGEN', 'AGENT NAME', 'NAMA'], true)) {
+                $map['name'] = $kIdx;
+            } elseif ($map['level'] === null && in_array($lbl, ['LEVEL', 'JABATAN', 'GRADE'], true)) {
+                $map['level'] = $kIdx;
+            } elseif ($map['all'] === null && in_array($lbl, ['TARGET ALL', 'TOTAL TARGET', 'TARGET TOTAL', 'TARGET', 'ALL'], true)) {
+                $map['all'] = $kIdx;
+            } elseif ($map['reg'] === null && in_array($lbl, ['REGULER', 'REGULAR', 'TARGET REGULER', 'REG'], true)) {
+                $map['reg'] = $kIdx;
+            } elseif ($map['yr'] === null && in_array($lbl, ['YEARLY', 'TARGET YEARLY', 'YR'], true)) {
+                $map['yr'] = $kIdx;
+            } elseif ($map['join'] === null && in_array($lbl, ['TANGGAL JOIN', 'TGL JOIN', 'JOIN DATE', 'JOIN', 'MASA KERJA'], true)) {
+                $map['join'] = $kIdx;
+            } elseif ($map['daily'] === null && in_array($lbl, ['DAILY PAID', 'DAILY', 'PAID / HARI'], true)) {
+                $map['daily'] = $kIdx;
+            } elseif ($map['leader'] === null && in_array($lbl, ['SALES LEADER', 'LEADER', 'TEAM', 'TIM'], true)) {
+                $map['leader'] = $kIdx;
+            }
+        }
+        $punyaTarget = ($map['all'] !== null || $map['reg'] !== null || $map['yr'] !== null);
+        if ($map['name'] !== null && ($map['level'] !== null || $punyaTarget)) {
+            return $map;
+        }
+        return null;
+    };
+
+    for ($r = 0; $r < $jumlahBaris; $r++) {
+        $row = $raw[$r] ?? [];
+        if (!$row) {
+            continue;
+        }
+
+        // 1. Cek baris header tabel ("Sales Name | Level | Target All | Reguler | Yearly")
+        $hdr = $cocokHeader($row);
+        if ($hdr !== null) {
+            $cols = $hdr;
+            $inBlock = true;
+            if ($pendingLeader !== '') {
+                $currLeader = normalisasi_leader_target($pendingLeader);
+                $pendingLeader = '';
+            }
+            continue;
+        }
+
+        // Kumpulkan sel non-kosong pada baris ini (kolom 0..15)
+        $nonEmpty = [];
+        foreach ($row as $kIdx => $val) {
+            if (!is_int($kIdx) || $kIdx > 15 || $val === null) {
+                continue;
+            }
+            $s = rapatkan_spasi(hapus_zero_width(py_str($val)));
+            if ($s !== '') {
+                $nonEmpty[$kIdx] = ['raw' => $val, 'str' => $s];
+            }
+        }
+        if (!$nonEmpty) {
+            continue;
+        }
+
+        $firstCell = reset($nonEmpty);
+        $firstUp = u_upper($firstCell['str']);
+
+        // 2. Cek baris TOTAL / GRAND TOTAL / SUBTOTAL
+        if ($firstUp === 'TOTAL' || $firstUp === 'GRAND TOTAL' || $firstUp === 'SUBTOTAL' || str_starts_with($firstUp, 'TOTAL ')) {
+            $inBlock = false;
+            $pendingLeader = '';
+            continue;
+        }
+
+        // 3. Cek baris Judul Leader (hanya 1 sel teks non-numerik, bukan judul sheet/total)
+        if (count($nonEmpty) === 1 && ke_angka($firstCell['raw']) === null) {
+            if (!str_starts_with($firstUp, 'TARGET') && !str_starts_with($firstUp, 'REKAP') && !in_array($firstUp, ['SALES NAME', 'LEVEL', 'NAMA', 'TEAM'], true)) {
+                $pendingLeader = $firstCell['str'];
+                $inBlock = false;
+                continue;
+            }
+        }
+
+        if (!$inBlock || empty($cols)) {
+            continue;
+        }
+
+        $idxName = $cols['name'];
+        $rawName = trim(hapus_zero_width(py_str($row[$idxName] ?? null)));
+        $rawNameUp = u_upper(rapatkan_spasi($rawName));
+        if ($rawNameUp === '' || in_array($rawNameUp, ['NAN', 'NONE', 'NAMA', 'SALES NAME', 'SALESNAME', 'TOTAL', 'GRAND TOTAL', 'SUBTOTAL'], true)) {
+            if ($rawNameUp === 'TOTAL' || $rawNameUp === 'GRAND TOTAL') {
+                $inBlock = false;
+            }
+            continue;
+        }
+
+        $cAll = $cols['all'] !== null ? ke_angka($row[$cols['all']] ?? null) : null;
+        $cReg = $cols['reg'] !== null ? ke_angka($row[$cols['reg']] ?? null) : null;
+        $cYr = $cols['yr'] !== null ? ke_angka($row[$cols['yr']] ?? null) : null;
+        if ($cAll === null && $cReg === null && $cYr === null) {
+            continue;
+        }
+
+        $lvl = $cols['level'] !== null ? u_upper(rapatkan_spasi(hapus_zero_width(py_str($row[$cols['level']] ?? null)))) : '';
+        $cJoin = $cols['join'] !== null ? ($row[$cols['join']] ?? null) : null;
+        $cDaily = $cols['daily'] !== null ? ke_angka($row[$cols['daily']] ?? null) : null;
+
+        if ($cols['leader'] !== null) {
+            $ldrCell = rapatkan_spasi(hapus_zero_width(py_str($row[$cols['leader']] ?? null)));
+            if ($ldrCell !== '' && !in_array(u_upper($ldrCell), ['NAN', 'NONE', 'TEAM', 'LEADER', 'SALES LEADER'], true)) {
+                $currLeader = normalisasi_leader_target($ldrCell);
+            }
+        }
+
+        if ($cReg !== null || $cYr !== null) {
+            $reg = $cReg !== null ? (int)round($cReg) : 0;
+            $yr = $cYr !== null ? (int)round($cYr) : 0;
+            if ($lvl === 'PROBATION III' && $reg === 33) {
+                $reg = 38;
+            } elseif ($lvl === 'PROBATION II' && $reg === 23) {
+                $reg = strpos($rawNameUp, 'DENSON') !== false ? 32 : 33;
+            }
+            $targetAll = ($cAll !== null && (int)round($cAll) > 0) ? (int)round($cAll) : ($reg + $yr);
+            if ($cReg === null && $cAll !== null && $targetAll >= $yr) {
+                $reg = $targetAll - $yr;
+            }
+        } else {
+            $targetAll = (int)round((float)$cAll);
+            $reg = $targetAll;
+            $yr = 0;
+        }
+
+        $dailyPaid = $cDaily !== null ? (int)round($cDaily) : ($targetAll >= 55 ? 3 : 2);
+        $namaClean = normalisasi_nama_agen($rawName);
+        $ldrDefault = $currLeader !== '' ? $currLeader : 'Tanpa Leader';
+
+        if ($namaClean === 'VACANT') {
+            $vacant++;
+            $keyAgent = 'VACANT__' . $ldrDefault . '__' . $vacant;
+            $tampil = 'Vacant';
+        } else {
+            $keyAgent = $namaClean;
+            $tampil = u_title(rapatkan_spasi(hapus_zero_width($rawName)));
+        }
+
+        if (isset($sudahAda[$keyAgent])) {
+            continue;
+        }
+        $sudahAda[$keyAgent] = true;
+
+        $hasil[] = [
+            'Agent_Key' => $keyAgent,
+            'Nama_Tampil' => $tampil,
+            'Leader_Default' => $ldrDefault,
+            'Masa Kerja' => hitung_masa_kerja($cJoin, $tglAcuan, $namaClean),
+            'Level' => $lvl !== '' ? $lvl : '-',
+            'Target Reguler' => $reg,
+            'Target Yearly' => $yr,
+            'TARGET ALL' => $targetAll,
+            'Daily Paid Normal' => $dailyPaid,
+        ];
+    }
+    return $hasil;
+}
+
+/**
+ * Membaca Data Target (setara baca_data_target_excel Python).
+ * Mendukung otomatis 2 format:
+ *   1) Format Master Multi-Sheet (TARGET PER MONTH.xlsx: blok "TEAM ... NAMA")
+ *   2) Format Ringkas Per-Leader (TARGET DESEMBER.xlsx: blok "[Nama Leader]" + "Sales Name | Level | Target All | Reguler | Yearly")
+ * @return list<array<string,mixed>>
+ */
+function baca_data_target(string $path, string $namaSheet, DateTimeImmutable $tglAcuan, ?string $fallbackJoinPath = null): array
 {
     $sheets = null;
     $raw = xlsx_baca_sheet($path, $namaSheet, $sheets);
@@ -803,7 +1161,7 @@ function baca_data_target(string $path, string $namaSheet, DateTimeImmutable $tg
     $inBlock = false;
     $vacant = 0;
 
-    for ($r = 11; $r < $jumlahBaris; $r++) {
+    for ($r = 0; $r < $jumlahBaris; $r++) {
         $row = $raw[$r] ?? [];
         $c0 = trim(py_str($row[0] ?? null));
         $c1 = $row[1] ?? null;
@@ -849,7 +1207,7 @@ function baca_data_target(string $path, string $namaSheet, DateTimeImmutable $tg
         $dailyPaid = $c8 !== null ? (int)round($c8) : ($targetAll >= 55 ? 3 : 2);
 
         $namaClean = normalisasi_nama_agen($c3);
-        $ldrDefault = TEAM_EXCEL_KE_LEADER[$currTeam] ?? u_title($currTeam);
+        $ldrDefault = TEAM_EXCEL_KE_LEADER[$currTeam] ?? normalisasi_leader_target($currTeam);
         if ($currTeam === 'TOMMY') {
             $ldrDefault = in_array($namaClean, AGEN_TOMMY_KE_FIRLY, true) ? 'Firliansyah' : 'Yudha Irawan';
         }
@@ -880,6 +1238,35 @@ function baca_data_target(string $path, string $namaSheet, DateTimeImmutable $tg
             'Daily Paid Normal' => $dailyPaid,
         ];
     }
+
+    // Fallback otomatis ke Format B (file Target ringkas seperti TARGET DESEMBER.xlsx)
+    if (!$hasil) {
+        $hasil = baca_data_target_format_ringkas($raw, $tglAcuan);
+    }
+
+    // Lengkapi Masa Kerja dari file Target master (default_target.xlsx) jika format ringkas tanpa kolom tanggal join
+    if ($hasil && $fallbackJoinPath !== null && $fallbackJoinPath !== '' && is_file($fallbackJoinPath)) {
+        $butuhJoin = false;
+        foreach ($hasil as $item) {
+            if (($item['Masa Kerja'] ?? '-') === '-' && strpos(u_upper((string)$item['Agent_Key']), 'VACANT') === false) {
+                $butuhJoin = true;
+                break;
+            }
+        }
+        if ($butuhJoin) {
+            $petaJoin = ekstrak_peta_tanggal_join($fallbackJoinPath);
+            if ($petaJoin) {
+                foreach ($hasil as &$item) {
+                    $ak = (string)$item['Agent_Key'];
+                    if (($item['Masa Kerja'] ?? '-') === '-' && isset($petaJoin[$ak])) {
+                        $item['Masa Kerja'] = hitung_masa_kerja($petaJoin[$ak], $tglAcuan, $ak);
+                    }
+                }
+                unset($item);
+            }
+        }
+    }
+
     return $hasil;
 }
 
@@ -2077,12 +2464,17 @@ function proses_data(array $o): array
     @set_time_limit(300);
 
     $sheetDiminta = trim((string)($o['sheet'] ?? ''));
-    if ($sheetDiminta === '' || u_upper($sheetDiminta) === 'AUTO') {
+    if ($sheetDiminta === '' || u_upper($sheetDiminta) === 'AUTO' || !sheet_target_ada_di_file((string)$o['target_path'], $sheetDiminta)) {
         $detAuto = deteksi_sheet_target_terbaru((string)$o['target_path']);
-        if ($detAuto === null) {
-            throw new RuntimeException('Tidak dapat mendeteksi sheet Target bulanan secara otomatis.');
+        if ($detAuto !== null) {
+            $sheetDiminta = $detAuto['sheet'];
+        } else {
+            $fbSheet = fallback_sheet_target((string)$o['target_path']);
+            if ($fbSheet === null) {
+                throw new RuntimeException('Tidak dapat mendeteksi sheet Target bulanan secara otomatis.');
+            }
+            $sheetDiminta = $fbSheet;
         }
-        $sheetDiminta = $detAuto['sheet'];
     }
     $metaSheet = parse_bulan_sheet_target($sheetDiminta);
 
@@ -2114,9 +2506,10 @@ function proses_data(array $o): array
     $tglAcuan = new DateTimeImmutable(sprintf('%04d-%02d-%02d', $tahun, $bulanIni, min($hari, $hariDlmBulan)));
 
     // 1. Target
-    $target = baca_data_target($o['target_path'], $sheetDiminta, $tglAcuan);
+    $fallbackJoinPath = isset($o['fallback_join_target_path']) ? (string)$o['fallback_join_target_path'] : null;
+    $target = baca_data_target($o['target_path'], $sheetDiminta, $tglAcuan, $fallbackJoinPath);
     if (!$target) {
-        throw new RuntimeException('Tidak ada data agen yang terbaca dari sheet "' . $sheetDiminta . '" pada file Target. Pastikan sheet berisi blok "TEAM ... NAMA" dan nama sheet sudah benar.');
+        throw new RuntimeException('Tidak ada data agen yang terbaca dari sheet "' . $sheetDiminta . '" pada file Target. Pastikan sheet berisi blok "TEAM ... NAMA" atau tabel per-leader ("Sales Name | Level | Target All | Reguler | Yearly") dan nama sheet sudah benar.');
     }
     $targetSheets = daftar_sheet_target_valid((string)$o['target_path']);
     $o['sheet'] = $sheetDiminta;
@@ -2441,7 +2834,7 @@ function proses_data(array $o): array
 
     $namaBln = NAMA_BULAN_TAMPIL[$bulanIni] ?? 'Nov';
     return [
-        'calc_engine_version' => 10,
+        'calc_engine_version' => 11,
         'periode_label' => $hari . '-' . $namaBln . '-' . $tahun,
         'hari_berjalan' => $hari,
         'total_hari' => $totalHari,
