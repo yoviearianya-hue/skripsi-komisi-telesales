@@ -1,12 +1,13 @@
 # ==============================================================================
-# SERVER FIREWALL & WAF (.htaccess) — laporantelesalesoxygen.my.id
+# HARDENED .htaccess KHUSUS SHARED HOSTING cPANEL (Apache & LiteSpeed)
+# ALFA WOLF SQUAD + laporantelesalesoxygen.my.id
 # ==============================================================================
 
 Options -Indexes
 ServerSignature Off
 
-# 1. Blokir Akses Publik Langsung ke File Data, Konfigurasi, Log & Engine
-<FilesMatch "\.(json|gz|xlsx|xls|csv|tsv|sql|log|ini|env|bak|sh|py|zip|md)$">
+# 1. Blokir Akses Publik Langsung ke File Data, Konfigurasi, Log, Engine & Secrets
+<FilesMatch "(^\.env|^\.git|^\.cpanel\.yml|^composer\.(json|lock)|^secrets.*\.php$|^error_log$|\.(json|gz|xlsx|xls|csv|tsv|sql|log|ini|env|bak|sh|py|zip|md)$)">
     <IfModule mod_authz_core.c>
         Require all denied
     </IfModule>
@@ -26,7 +27,10 @@ ServerSignature Off
     </IfModule>
 </Files>
 
-# 2. HTTP Security Headers (Anti-Clickjacking, Anti-XSS, Anti-MIME Sniffing)
+# 2. HTTP Security Headers + Anti-Cache untuk /api/* (LiteSpeed & Cloudflare Safe)
+<IfModule mod_setenvif.c>
+    SetEnvIf Request_URI "^/api/" IS_ALFA_API=1
+</IfModule>
 <IfModule mod_headers.c>
     Header always set X-Frame-Options "SAMEORIGIN"
     Header always set X-XSS-Protection "1; mode=block"
@@ -34,12 +38,30 @@ ServerSignature Off
     Header always set Referrer-Policy "strict-origin-when-cross-origin"
     Header always set Permissions-Policy "geolocation=(), microphone=(), camera=()"
     Header always set Content-Security-Policy "frame-ancestors 'self';"
+    Header always set Cache-Control "no-store, no-cache, must-revalidate, max-age=0" env=IS_ALFA_API
+    Header always set Pragma "no-cache" env=IS_ALFA_API
 </IfModule>
 
-# 3. WAF Rewrite Rules (Blokir folder uploads/, SQLi, XSS & Path Traversal)
+<IfModule LiteSpeed>
+    RewriteRule ^api/ - [E=Cache-Control:no-cache]
+</IfModule>
+
+# 3. Force HTTPS (Kecualikan .well-known/ untuk AutoSSL cPanel & localhost) + WAF Rewrite
 <IfModule mod_rewrite.c>
     RewriteEngine On
-    RewriteRule ^uploads/ - [F,L]
+
+    # Paksa HTTPS di produksi (kecuali AutoSSL .well-known & dev localhost)
+    RewriteCond %{REQUEST_URI} !^/\.well-known/
+    RewriteCond %{HTTP_HOST} !^(localhost|127\.0\.0\.1)(:\d+)?$ [NC]
+    RewriteCond %{HTTPS} !=on
+    RewriteCond %{HTTP:X-Forwarded-Proto} !https [NC]
+    RewriteRule ^ https://%{HTTP_HOST}%{REQUEST_URI} [L,R=301]
+
+    # Blokir folder privat / internal / git / config / database / cron / uploads
+    RewriteRule ^(uploads|config|lib|database|cron|backups|\.git)/ - [F,L]
+    RewriteRule ^(\.env|\.cpanel\.yml|secrets.*\.php|error_log|composer\..*)$ - [F,L]
+
+    # WAF Filter Query String (XSS, SQLi, Path Traversal)
     RewriteCond %{QUERY_STRING} (\<|%3C).*script.*(\>|%3E) [NC,OR]
     RewriteCond %{QUERY_STRING} (union.*select|insert.*into|drop.*table|concat\(|information_schema) [NC,OR]
     RewriteCond %{QUERY_STRING} (\.\./|\.\.\\|/etc/passwd|boot\.ini) [NC]

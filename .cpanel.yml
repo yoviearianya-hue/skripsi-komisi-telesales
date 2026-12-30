@@ -1,0 +1,30 @@
+---
+deployment:
+  tasks:
+    # Ganti <USER_CPANEL> dengan username akun cPanel Anda (misal: u774595193 atau laporant)
+    - export DEPLOYPATH=/home/<USER_CPANEL>/public_html/
+    - export PRIVATEPATH=/home/<USER_CPANEL>/alfa_wolf_private/
+
+    # 1. Siapkan folder publik & privat tanpa menghapus secrets.php, error_log, .well-known/, atau cgi-bin/
+    - /bin/mkdir -p $DEPLOYPATH $DEPLOYPATH/api $DEPLOYPATH/assets $DEPLOYPATH/config $DEPLOYPATH/lib
+    - /bin/mkdir -p $PRIVATEPATH/config $PRIVATEPATH/cron $PRIVATEPATH/backups $PRIVATEPATH/uploads $PRIVATEPATH/logs
+    - /bin/chmod 750 $PRIVATEPATH $PRIVATEPATH/config $PRIVATEPATH/backups $PRIVATEPATH/uploads $PRIVATEPATH/logs
+
+    # 2. Salin HANYA file aplikasi web publik dari cpanel_src/ ke public_html/
+    #    (Tidak menyalin .git/, database/, .cpanel.yml, *.md, .env*, secrets.php, atau uploads/ aktif)
+    - /bin/cp -f cpanel_src/index.php $DEPLOYPATH/index.php
+    - /bin/cp -f cpanel_src/legacy_portal.php $DEPLOYPATH/legacy_portal.php
+    - /bin/cp -f cpanel_src/engine.php $DEPLOYPATH/engine.php
+    - /bin/cp -f cpanel_src/.htaccess $DEPLOYPATH/.htaccess
+    - /bin/cp -f cpanel_src/.user.ini $DEPLOYPATH/.user.ini
+    - /bin/cp -f cpanel_src/config/bootstrap.php $DEPLOYPATH/config/bootstrap.php
+    - /bin/cp -f cpanel_src/config/.htaccess $DEPLOYPATH/config/.htaccess
+    - /bin/cp -f cpanel_src/lib/*.php $DEPLOYPATH/lib/
+    - /bin/cp -f cpanel_src/lib/.htaccess $DEPLOYPATH/lib/.htaccess
+    - /bin/cp -f cpanel_src/api/*.php $DEPLOYPATH/api/
+    - /bin/cp -f cpanel_src/assets/* $DEPLOYPATH/assets/
+
+    # 3. Salin script Cron ke area privat tanpa menimpa secrets.php produksi
+    - /bin/cp -f cron/daily_telegram_recap.php $PRIVATEPATH/cron/daily_telegram_recap.php
+    - /bin/cp -f cron/backup_db.sh $PRIVATEPATH/cron/backup_db.sh
+    - /bin/chmod +x $PRIVATEPATH/cron/backup_db.sh

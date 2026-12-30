@@ -1,0 +1,46 @@
+name: Deploy ALFA WOLF SQUAD ke cPanel (FTPS)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+jobs:
+  deploy-ftps:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Verifikasi Sintaks PHP sebelum Deploy
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.2'
+      - name: Run PHP Lint
+        run: |
+          find cpanel_src -name "*.php" -exec php -l {} +
+
+      - name: Deploy cpanel_src/ ke public_html via FTPS
+        uses: SamKirkland/FTP-Deploy-Action@v4.3.5
+        with:
+          server: ${{ secrets.FTP_SERVER }}
+          username: ${{ secrets.FTP_USERNAME }}
+          password: ${{ secrets.FTP_PASSWORD }}
+          protocol: ftps
+          local-dir: ./cpanel_src/
+          server-dir: ${{ secrets.FTP_REMOTE_DIR }}
+          dangerous-clean-slate: false
+          exclude: |
+            **/.git*
+            **/secrets*.php
+            **/.env*
+            **/uploads/**
+            **/error_log
+            **/.well-known/**
+            **/cgi-bin/**
+            **/*.md
+            **/*.sql
+            **/*.xlsx
+            **/*.xls
+            **/*.csv

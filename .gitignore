@@ -10,22 +10,36 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+*.code-workspace
 
-# Binary lokal berukuran besar (di Docker sudah diunduh otomatis via Dockerfile)
-cloudflared.exe
-
-# File rahasia / konfigurasi kredensial lokal & audit log (jangan push ke GitHub)
+# Rahasia, Kredensial & Config Lokal (JANGAN PERNAH COMMIT!)
+.env
+.env.*
+!.env.example
+config/secrets.php
+config/secrets.local.php
+cpanel_public_html/config/secrets.php
+cpanel_public_html/config/secrets.local.php
+.my.cnf
+*.my.cnf
 superadmin_config.json
 roles_config.json
 roles_vault_local.json
+alfa_wolf_private/
+
+# Data Excel Mentah, Upload, Backup, Dump Produksi & Log
+*.xlsx
+*.xls
+*.csv
+*.sql.gz
+*.zip
+backups/
+uploads/
+cpanel_public_html/uploads/
+cpanel_public_html/data_komisi.json
+database_komisi_telesales.sql
+query_phpmyadmin_cepat.sql
+error_log
+*.log
 security_audit.log
-cpanel_public_html/uploads/roles_store.json
-cpanel_public_html/uploads/superadmin_store.json
-cpanel_public_html/uploads/.waf_ratelimit.json
-cpanel_public_html/uploads/security_audit.log
-cpanel_public_html/uploads/tmp_prospect_*
-cpanel_public_html/uploads/tmp_target_*
-cpanel_public_html/uploads/tmp_sync_*
-PAKET_BARU_16NOV2026.zip
-
-
+cloudflared.exe

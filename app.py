@@ -3015,8 +3015,9 @@ st.sidebar.divider()
 st.sidebar.subheader("🤖 Notifikasi Bot Telegram")
 telegram_bot_token = st.sidebar.text_input(
     "TELEGRAM_BOT_TOKEN",
-    value="9242894728:AAF2oYVZlpfcHEIFcC9PdoeFQA6KuwF-njs",
+    value=os.environ.get("TELEGRAM_BOT_TOKEN", ""),
     type="password",
+    placeholder="Isi token bot Telegram (atau set env TELEGRAM_BOT_TOKEN)...",
 )
 telegram_chat_id = st.sidebar.text_input(
     "TELEGRAM_CHAT_ID",
