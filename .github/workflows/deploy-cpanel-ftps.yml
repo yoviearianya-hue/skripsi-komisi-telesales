@@ -1,4 +1,11 @@
-name: Deploy ALFA WOLF SQUAD ke cPanel (FTPS)
+name: Deploy ALFA WOLF SQUAD ke cPanel ArenHost (FTPS)
+
+# Target Hosting: ArenHost — Kasuari - ID (178.83.188.88) | Paket Student
+# GitHub Secrets yang wajib diisi di Settings -> Secrets and variables -> Actions:
+#   FTP_SERVER     : laporantelesalesoxygen.my.id (fallback IP: 178.83.188.88)
+#   FTP_USERNAME   : laporant
+#   FTP_PASSWORD   : (isi langsung di GitHub Secrets setelah ganti password cPanel)
+#   FTP_REMOTE_DIR : /public_html/
 
 on:
   workflow_dispatch:
@@ -21,7 +28,7 @@ jobs:
         run: |
           find cpanel_src -name "*.php" -exec php -l {} +
 
-      - name: Deploy cpanel_src/ ke public_html via FTPS
+      - name: Deploy cpanel_src/ ke /public_html/ via FTPS
         uses: SamKirkland/FTP-Deploy-Action@v4.3.5
         with:
           server: ${{ secrets.FTP_SERVER }}
@@ -33,13 +40,18 @@ jobs:
           dangerous-clean-slate: false
           exclude: |
             **/.git*
+            **/database/**
+            **/config/secrets*.php
             **/secrets*.php
+            **/.cpanel.yml
+            **/*.md
             **/.env*
+            **/cron/**
+            **/backups/**
             **/uploads/**
             **/error_log
             **/.well-known/**
             **/cgi-bin/**
-            **/*.md
             **/*.sql
             **/*.xlsx
             **/*.xls

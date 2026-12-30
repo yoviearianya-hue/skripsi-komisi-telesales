@@ -1085,10 +1085,10 @@
                     </form>
                 </div>
 
-                <!-- Upload Batch Excel/CSV via SheetJS (Chunk 300 baris, Upsert order_id) -->
+                <!-- Upload Batch Excel/CSV via SheetJS (Chunk 200 baris, Upsert order_id — hemat RAM paket Student) -->
                 <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                     <h3 class="text-sm font-bold text-slate-900 font-display mb-1">Upload Batch SA (.xlsx / .xls / .csv via SheetJS)</h3>
-                    <p class="text-xs text-slate-500 mb-3">Diproses di browser lalu dikirim per 300 baris (Upsert <code>order_id</code> — aman dari duplikasi H-3 s/d H-0).</p>
+                    <p class="text-xs text-slate-500 mb-3">Diproses di browser lalu dikirim per 200 baris (Upsert <code>order_id</code> — aman dari duplikasi H-3 s/d H-0 &amp; hemat resource).</p>
                     <input id="sa-file-input" type="file" accept=".xlsx,.xls,.csv" ${locked ? 'disabled' : ''} class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-sky-50 file:text-sky-700 file:font-bold">
                     <div id="sa-preview-box" class="hidden mt-3 p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs space-y-2">
                         <div id="sa-preview-summary" class="font-semibold text-slate-800"></div>
@@ -1266,7 +1266,7 @@
                 goBtn.addEventListener('click', async () => {
                     if (!state.saPreviewRows.length) return;
                     const prog = document.getElementById('sa-upload-progress');
-                    const chunkSize = 300;
+                    const chunkSize = 200;
                     const batchId = 'BATCH-' + Date.now();
                     let totAdd = 0, totUpd = 0;
                     try {

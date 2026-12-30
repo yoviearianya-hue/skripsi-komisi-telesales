@@ -1,25 +1,27 @@
 #!/usr/bin/env bash
 # ==============================================================================
-# Cron Job Backup Database Harian cPanel (Retensi 14 Hari)
+# Cron Job Backup Database Harian cPanel ArenHost (Paket Student — Retensi 7 Hari)
+# Akun: laporant | Path: /home/laporant/alfa_wolf_private/cron/backup_db.sh
 # Jadwal cPanel: 0 2 * * *
-# Gunakan ~/.my.cnf (chmod 600) agar password DB TIDAK ditulis di argumen CLI.
+# Gunakan /home/laporant/.my.cnf (chmod 600) agar password DB TIDAK ditulis di CLI.
 # ==============================================================================
 
 set -euo pipefail
 
-PRIVATE_DIR="${HOME}/alfa_wolf_private"
+PRIVATE_DIR="${HOME:-/home/laporant}/alfa_wolf_private"
 BACKUP_DIR="${PRIVATE_DIR}/backups"
-MY_CNF="${HOME}/.my.cnf"
+MY_CNF="${HOME:-/home/laporant}/.my.cnf"
 DB_NAME="${1:-}"
 
 if [[ -z "${DB_NAME}" ]]; then
   SECRETS_PHP="${PRIVATE_DIR}/config/secrets.php"
-  if [[ -f "${SECRETS_PHP}" ]] && command -v php >/dev/null 2>&1; then
-    DB_NAME="$(php -r '$c = @include $argv[1]; echo is_array($c) ? ($c["DB_NAME"] ?? "") : "";' "${SECRETS_PHP}")"
+  PHP_BIN="$(command -v php || command -v /opt/alt/php82/usr/bin/php || command -v /usr/local/bin/php || true)"
+  if [[ -f "${SECRETS_PHP}" && -n "${PHP_BIN}" ]]; then
+    DB_NAME="$("${PHP_BIN}" -r '$c = @include $argv[1]; echo is_array($c) ? ($c["DB_NAME"] ?? "") : "";' "${SECRETS_PHP}")"
   fi
 fi
 
-if [[ -z "${DB_NAME}" || "${DB_NAME}" == "u_cpanel_alfawolf_db" ]]; then
+if [[ -z "${DB_NAME}" || "${DB_NAME}" == "laporant_alfawolf_db" || "${DB_NAME}" == "u_cpanel_alfawolf_db" ]]; then
   echo "ERROR: DB_NAME belum dikonfigurasi (cek ${PRIVATE_DIR}/config/secrets.php)." >&2
   exit 1
 fi
@@ -44,7 +46,7 @@ mysqldump --defaults-extra-file="${MY_CNF}" \
 
 chmod 600 "${OUT_FILE}"
 
-# Rotasi otomatis: hapus backup lebih lama dari 14 hari
-find "${BACKUP_DIR}" -type f -name "*.sql.gz" -mtime +14 -delete
+# Rotasi otomatis hemat disk paket Student ArenHost: hapus backup lebih lama dari 7 hari
+find "${BACKUP_DIR}" -type f -name "*.sql.gz" -mtime +7 -delete
 
 echo "OK: Backup tersimpan di ${OUT_FILE}"

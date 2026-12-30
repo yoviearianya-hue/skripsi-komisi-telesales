@@ -78,7 +78,7 @@ function db_require(): PDO
         json_response(
             false,
             null,
-            'Koneksi database MySQL/MariaDB belum siap. Periksa /home/<USER_CPANEL>/alfa_wolf_private/config/secrets.php dan pastikan migrasi SQL sudah dijalankan.',
+            'Koneksi database MySQL/MariaDB belum siap. Periksa /home/laporant/alfa_wolf_private/config/secrets.php dan pastikan migrasi SQL sudah dijalankan.',
             ['database' => $err ?? 'unavailable'],
             503
         );

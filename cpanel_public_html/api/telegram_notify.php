@@ -37,7 +37,7 @@ if ($method === 'POST') {
     $botToken = (string)app_cfg('TELEGRAM_BOT_TOKEN', '');
     $chatId = trim((string)($body['chat_id_override'] ?? app_cfg('TELEGRAM_CHAT_ID', '')));
     if (str_starts_with($botToken, 'ISI_') || $botToken === '') {
-        json_response(false, null, 'TELEGRAM_BOT_TOKEN belum dikonfigurasi di /home/<USER_CPANEL>/alfa_wolf_private/config/secrets.php.', ['telegram' => 'missing_token'], 422);
+        json_response(false, null, 'TELEGRAM_BOT_TOKEN belum dikonfigurasi di /home/laporant/alfa_wolf_private/config/secrets.php.', ['telegram' => 'missing_token'], 422);
     }
     if (str_starts_with($chatId, 'ISI_') || $chatId === '') {
         json_response(false, null, 'TELEGRAM_CHAT_ID belum dikonfigurasi di secrets.php atau form override.', ['telegram' => 'missing_chat_id'], 422);

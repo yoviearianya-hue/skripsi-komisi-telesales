@@ -1,6 +1,6 @@
 # ==============================================================================
-# HARDENED .htaccess KHUSUS SHARED HOSTING cPANEL (Apache & LiteSpeed)
-# ALFA WOLF SQUAD + laporantelesalesoxygen.my.id
+# HARDENED .htaccess KHUSUS SHARED HOSTING cPANEL ARENHOST (Apache & LiteSpeed)
+# Paket Student (laporant / Kasuari - ID) — ALFA WOLF SQUAD + laporantelesalesoxygen.my.id
 # ==============================================================================
 
 Options -Indexes
@@ -68,10 +68,10 @@ ServerSignature Off
     RewriteRule ^(.*)$ - [F,L]
 </IfModule>
 
-# 4. Kapasitas Upload File Excel Besar (hingga 64MB)
+# 4. Pengaturan PHP Hemat Resource (Paket Student; parsing Excel SA utama via SheetJS chunk 200 baris)
 <IfModule mod_php.c>
-    php_value upload_max_filesize 64M
-    php_value post_max_size 64M
-    php_value memory_limit 512M
-    php_value max_execution_time 300
+    php_value upload_max_filesize 32M
+    php_value post_max_size 32M
+    php_value memory_limit 256M
+    php_value max_execution_time 120
 </IfModule>

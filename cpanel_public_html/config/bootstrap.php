@@ -2,7 +2,7 @@
 /**
  * Bootstrap Konfigurasi & Sesi Aman (cPanel Shared Hosting Compatible)
  * - Tidak bergantung pada putenv(), shell_exec(), atau Composer runtime.
- * - Memprioritaskan secrets.php di luar public_html (/home/<USER_CPANEL>/alfa_wolf_private/config/secrets.php).
+ * - Memprioritaskan secrets.php di luar public_html (/home/laporant/alfa_wolf_private/config/secrets.php).
  */
 
 if (!defined('APP_BOOT')) {
@@ -180,7 +180,7 @@ function bootstrap_session(): void
         || (($_SERVER['SERVER_PORT'] ?? '') == 443)
         || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
 
-    // Pastikan session.save_path kompatibel dengan shared hosting cPanel
+    // Pastikan session.save_path kompatibel dengan shared hosting cPanel / CloudLinux
     $curSavePath = (string)ini_get('session.save_path');
     $cleanSavePath = $curSavePath;
     if (strpos($curSavePath, ';') !== false) {

@@ -1,7 +1,7 @@
 <?php
 /**
  * /api/sa_upload_batch.php
- * - POST   : Terima JSON chunk (200-500 baris hasil parse SheetJS di browser) -> Upsert transaksional via order_id
+ * - POST   : Terima JSON chunk (rekomendasi 200 baris hasil parse SheetJS di browser, hemat RAM paket Student) -> Upsert transaksional via order_id
  * - DELETE : Rollback seluruh baris sales_active untuk batch_id tertentu (Khusus Admin)
  */
 
@@ -129,8 +129,8 @@ $rows = $body['rows'] ?? null;
 if (!is_array($rows) || empty($rows)) {
     json_response(false, null, 'Payload rows kosong.', ['rows' => 'empty'], 422);
 }
-if (count($rows) > 1000) {
-    json_response(false, null, 'Ukuran chunk melebihi batas maksimal 1000 baris per request.', ['rows' => 'too_large'], 422);
+if (count($rows) > 500) {
+    json_response(false, null, 'Ukuran chunk melebihi batas maksimal 500 baris per request (rekomendasi 200 baris untuk paket Student).', ['rows' => 'too_large'], 422);
 }
 
 $periodMonthIn = preg_match('/^\d{4}-\d{2}$/', (string)($body['period_month'] ?? '')) ? (string)$body['period_month'] : '';

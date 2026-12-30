@@ -2,7 +2,8 @@
 /**
  * Cron Job Opsional cPanel: Rekap Harian Telegram NoticeTelesalesBOT
  * Jadwal cPanel yang disarankan: 30 17 * * *
- * Perintah: /usr/local/bin/php /home/<USER_CPANEL>/alfa_wolf_private/cron/daily_telegram_recap.php >/dev/null 2>&1
+ * Perintah: /usr/local/bin/php /home/laporant/alfa_wolf_private/cron/daily_telegram_recap.php >/dev/null 2>&1
+ * (CloudLinux alternatif bila perlu: /opt/alt/php82/usr/bin/php ...)
  */
 
 if (PHP_SAPI !== 'cli') {
@@ -12,7 +13,7 @@ if (PHP_SAPI !== 'cli') {
 
 define('APP_BOOT', true);
 
-// Cari direktori public_html dari lokasi cron (/home/<USER_CPANEL>/alfa_wolf_private/cron/)
+// Cari direktori public_html dari lokasi cron (/home/laporant/alfa_wolf_private/cron/)
 $publicCandidates = [
     dirname(__DIR__, 2) . '/public_html',
     dirname(__DIR__) . '/cpanel_public_html',
