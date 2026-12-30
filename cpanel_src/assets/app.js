@@ -30,6 +30,8 @@
         saPreviewRows: [],
         saPreviewErrors: [],
         saPreviewFile: '',
+        userFilters: { role: '', status: '', search: '' },
+        usersCache: [],
     };
 
     const PAGE_META = {
@@ -40,6 +42,7 @@
         sa_komisi:  { title: '5. SA & Komisi',        sub: 'Perhitungan SA/PPN/Tier Resmi, Upload Batch SheetJS, Lock & NoticeTelesalesBOT' },
         packages:   { title: '6. Info Paket',         sub: 'Katalog Paket OxyLite Resmi & Kontak Marketing Yovi Oxygen (08179088885)' },
         area_terms: { title: '7. S&K Area',           sub: 'Daftar 7 Kota Target Coverage, Dokumen Wajib, SLA & Promo' },
+        users:      { title: '8. Kelola Akun',        sub: 'Buat Akun Admin/Staff, Atur Role, Agent Key, Target & Reset Password' },
     };
 
     function esc(v) {
@@ -181,6 +184,9 @@
             ? 'inline-block mt-0.5 px-2 py-0.5 rounded-md bg-amber-400 text-slate-950 text-[10px] font-extrabold tracking-wider'
             : 'inline-block mt-0.5 px-2 py-0.5 rounded-md bg-sky-600 text-white text-[10px] font-extrabold tracking-wider';
 
+        const navUsersBtn = document.getElementById('nav-users-btn');
+        if (navUsersBtn) navUsersBtn.classList.toggle('hidden', !isAdm);
+
         if (Number(state.user.must_change_password) === 1 && state.user.auth_source === 'mysql_users') {
             openPasswordModal(true);
         }
@@ -304,6 +310,10 @@
             else if (state.page === 'sa_komisi') await renderSaKomisi(root);
             else if (state.page === 'packages') await renderPackages(root);
             else if (state.page === 'area_terms') await renderAreaTerms(root);
+            else if (state.page === 'users') {
+                if (state.user.role !== 'admin') { setActivePage('overview'); return; }
+                await renderUsers(root);
+            }
         } catch (err) {
             root.innerHTML = `<div class="bg-rose-50 border border-rose-200 rounded-2xl p-6 text-rose-800 text-sm font-semibold">${esc(err.message)}</div>`;
         }
@@ -461,7 +471,10 @@
                     </div>
                     <div class="text-xs text-slate-400 mt-1">Login Staff lewat 08:30 WIB otomatis tercatat <b>Terlambat</b>; selain itu <b>Hadir</b>.</div>
                 </div>
-                <span class="px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/30 text-sky-300 text-xs font-bold">Jadwal Hari Terpilih: ${esc(d.schedule_today)}</span>
+                <div class="flex flex-wrap items-center gap-2">
+                    <span class="px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/30 text-sky-300 text-xs font-bold">Jadwal Hari Terpilih: ${esc(d.schedule_today)}</span>
+                    ${isAdm ? `<button id="att-open-users-btn" type="button" class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition">Kelola Akun &amp; Password</button>` : ''}
+                </div>
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-end gap-3">
@@ -535,6 +548,8 @@
             if (am) state.filters.month = am.value;
             renderCurrentPage();
         });
+        const btnOpenUsers = document.getElementById('att-open-users-btn');
+        if (btnOpenUsers) btnOpenUsers.addEventListener('click', () => setActivePage('users'));
         document.querySelectorAll('.att-edit-btn').forEach((btn) => {
             btn.addEventListener('click', () => {
                 document.getElementById('att-edit-uid').value = btn.dataset.uid;
@@ -1484,6 +1499,284 @@
         }
     }
 
+    /* ==================== 8. KELOLA AKUN (ADMIN ONLY) ==================== */
+    function generateStrongPassword(len = 12) {
+        const upper = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
+        const lower = 'abcdefghijkmnopqrstuvwxyz';
+        const nums = '23456789';
+        const all = upper + lower + nums;
+        const buf = new Uint32Array(len);
+        if (window.crypto && window.crypto.getRandomValues) {
+            window.crypto.getRandomValues(buf);
+        } else {
+            for (let i = 0; i < len; i++) buf[i] = Math.floor(Math.random() * 0xffffffff);
+        }
+        const chars = [
+            upper[buf[0] % upper.length],
+            lower[buf[1] % lower.length],
+            nums[buf[2] % nums.length],
+        ];
+        for (let i = 3; i < len; i++) chars.push(all[buf[i] % all.length]);
+        for (let i = chars.length - 1; i > 0; i--) {
+            const j = buf[i] % (i + 1);
+            const tmp = chars[i];
+            chars[i] = chars[j];
+            chars[j] = tmp;
+        }
+        return chars.join('');
+    }
+
+    function showCredentialsModal(username, fullName, role, password, modeLabel) {
+        const txt = [
+            `ALFA WOLF SQUAD — Kredensial Login (${modeLabel})`,
+            `URL      : ${window.location.origin}/`,
+            `Nama     : ${fullName || username}`,
+            `Role     : ${String(role || '').toUpperCase()}`,
+            `Username : ${username}`,
+            `Password : ${password}`,
+            `Catatan  : Harap segera ganti password setelah login pertama.`,
+        ].join('\n');
+        document.getElementById('ucred-text').textContent = txt;
+        document.getElementById('user-cred-modal').classList.remove('hidden');
+    }
+
+    function toggleStaffFieldsInUserModal() {
+        const role = document.getElementById('um-role').value;
+        document.getElementById('um-staff-fields').classList.toggle('hidden', role !== 'staff');
+    }
+
+    function openUserModal(row = null) {
+        const isEdit = !!row;
+        const form = document.getElementById('user-manage-form');
+        form.reset();
+        document.getElementById('um-id').value = isEdit ? String(row.id) : '';
+        document.getElementById('user-modal-title').textContent = isEdit ? `Edit Akun: ${row.username}` : 'Tambah Akun Baru (Admin / Staff)';
+        document.getElementById('user-modal-sub').textContent = isEdit
+            ? 'Ubah profil, role, status aktif, scope leader, atau target bulan ini. Untuk mengganti password gunakan tombol Reset PW.'
+            : 'Buat akun Admin atau Staff/Agent baru dengan password BCrypt aman.';
+
+        const uInput = document.getElementById('um-username');
+        uInput.value = isEdit ? row.username : '';
+        uInput.disabled = isEdit;
+        uInput.classList.toggle('bg-slate-100', isEdit);
+
+        document.getElementById('um-fullname').value = isEdit ? row.full_name : '';
+        document.getElementById('um-role').value = isEdit ? row.role : 'staff';
+        document.getElementById('um-initials').value = isEdit ? row.initials : '';
+        document.getElementById('um-leader').value = isEdit ? (row.leader_scope || '') : 'Yovi Arian';
+        document.getElementById('um-agent-key').value = isEdit ? (row.agent_key || '') : '';
+        document.getElementById('um-target-level').value = (isEdit && row.target_level === 'ASSOCIATE') ? 'ASSOCIATE' : 'SENIOR';
+        document.getElementById('um-target-reg').value = (isEdit && row.target_reguler !== null) ? row.target_reguler : 50;
+        document.getElementById('um-target-yr').value = (isEdit && row.target_yearly !== null) ? row.target_yearly : 5;
+        document.getElementById('um-active').checked = isEdit ? Number(row.is_active) === 1 : true;
+        document.getElementById('um-must-change').checked = isEdit ? Number(row.must_change_password) === 1 : true;
+
+        const pwBox = document.getElementById('um-password-box');
+        const pw1 = document.getElementById('um-password');
+        const pw2 = document.getElementById('um-password-confirm');
+        pwBox.classList.toggle('hidden', isEdit);
+        pw1.required = !isEdit;
+        pw2.required = !isEdit;
+        pw1.type = 'password';
+        pw2.type = 'password';
+        document.getElementById('um-pw-toggle').textContent = 'Lihat';
+        document.getElementById('um-submit-btn').textContent = isEdit ? 'Simpan Perubahan' : 'Buat Akun Sekarang';
+        toggleStaffFieldsInUserModal();
+        document.getElementById('user-form-modal').classList.remove('hidden');
+    }
+
+    function openUserResetPwModal(row) {
+        document.getElementById('user-pw-form').reset();
+        document.getElementById('upw-id').value = String(row.id);
+        document.getElementById('upw-username').value = row.username;
+        document.getElementById('upw-sub').textContent = `${row.full_name} (${row.username}) — Role: ${row.role.toUpperCase()}`;
+        document.getElementById('upw-new').type = 'password';
+        document.getElementById('upw-confirm').type = 'password';
+        document.getElementById('upw-toggle').textContent = 'Lihat';
+        document.getElementById('upw-must-change').checked = true;
+        document.getElementById('user-pw-modal').classList.remove('hidden');
+    }
+
+    async function renderUsers(root) {
+        const uf = state.userFilters;
+        const params = new URLSearchParams({ period_month: state.filters.month });
+        if (uf.role) params.set('role', uf.role);
+        if (uf.status) params.set('status', uf.status);
+        if (uf.search) params.set('search', uf.search);
+        const res = await api(`api/users.php?${params.toString()}`);
+        const d = res.data;
+        state.usersCache = d.rows || [];
+        const s = d.summary || {};
+
+        root.innerHTML = `
+            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                    <div class="text-[11px] font-bold text-slate-500 uppercase">Total Akun</div>
+                    <div class="text-2xl font-extrabold text-slate-900 font-display mt-1">${s.total || 0}</div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">${s.active || 0} aktif &bull; ${s.inactive || 0} nonaktif</div>
+                </div>
+                <div class="bg-amber-50 rounded-2xl border border-amber-200 p-4 shadow-sm">
+                    <div class="text-[11px] font-bold text-amber-800 uppercase">Akun Admin</div>
+                    <div class="text-2xl font-extrabold text-amber-900 font-display mt-1">${s.admins || 0}</div>
+                    <div class="text-[11px] text-amber-700 mt-0.5">Akses penuh 8 menu</div>
+                </div>
+                <div class="bg-sky-50 rounded-2xl border border-sky-200 p-4 shadow-sm">
+                    <div class="text-[11px] font-bold text-sky-800 uppercase">Akun Staff / Agent</div>
+                    <div class="text-2xl font-extrabold text-sky-900 font-display mt-1">${s.staff || 0}</div>
+                    <div class="text-[11px] text-sky-700 mt-0.5">Auto-absensi &amp; lead Qiscus</div>
+                </div>
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
+                    <div class="text-[11px] font-bold text-slate-500 uppercase">Wajib Ganti Password</div>
+                    <div class="text-2xl font-extrabold text-rose-600 font-display mt-1">${s.must_change || 0}</div>
+                    <div class="text-[11px] text-slate-500 mt-0.5">Saat login berikutnya</div>
+                </div>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-end justify-between gap-3">
+                <div class="flex flex-wrap items-end gap-3">
+                    <div>
+                        <label for="uf-role" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Role</label>
+                        <select id="uf-role" class="h-[40px] px-3 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                            <option value="" ${uf.role === '' ? 'selected' : ''}>Semua Role</option>
+                            <option value="admin" ${uf.role === 'admin' ? 'selected' : ''}>Admin</option>
+                            <option value="staff" ${uf.role === 'staff' ? 'selected' : ''}>Staff / Agent</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="uf-status" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Status</label>
+                        <select id="uf-status" class="h-[40px] px-3 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                            <option value="" ${uf.status === '' ? 'selected' : ''}>Semua Status</option>
+                            <option value="active" ${uf.status === 'active' ? 'selected' : ''}>Aktif</option>
+                            <option value="inactive" ${uf.status === 'inactive' ? 'selected' : ''}>Nonaktif</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label for="uf-search" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Cari Akun</label>
+                        <input id="uf-search" type="text" value="${esc(uf.search)}" placeholder="Nama / username / leader..." class="h-[40px] w-56 px-3 rounded-xl border border-slate-300 text-xs">
+                    </div>
+                    <button id="uf-apply-btn" type="button" class="h-[40px] px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold">Filter</button>
+                </div>
+                <button id="usr-add-btn" type="button" class="h-[40px] px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold shadow-sm">+ Tambah Akun Baru</button>
+            </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div class="font-bold text-sm text-slate-900 font-display">Daftar Akun Admin &amp; Staff/Agent (Periode Target: ${esc(d.period_month)})</div>
+                    <div class="text-[11px] text-slate-500">Password di-hash BCrypt di MySQL &bull; Tidak pernah ditampilkan plaintext.</div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs text-left">
+                        <thead class="bg-slate-900 text-slate-100 uppercase text-[11px]">
+                            <tr>
+                                <th class="px-4 py-3">Pengguna</th>
+                                <th class="px-4 py-3">Username</th>
+                                <th class="px-4 py-3">Role</th>
+                                <th class="px-4 py-3">Agent Key / Scope Leader</th>
+                                <th class="px-4 py-3">Target (${esc(d.period_month)})</th>
+                                <th class="px-4 py-3">Status</th>
+                                <th class="px-4 py-3 text-right">Aksi Admin</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            ${d.rows.length ? d.rows.map((r) => {
+                                const isSelf = Number(d.current_uid) > 0 && Number(d.current_uid) === Number(r.id);
+                                return `
+                                <tr class="hover:bg-slate-50 ${Number(r.is_active) === 0 ? 'opacity-60 bg-slate-50/70' : ''}">
+                                    <td class="px-4 py-3">
+                                        <div class="flex items-center gap-2.5">
+                                            <div class="w-8 h-8 rounded-full ${r.role === 'admin' ? 'bg-amber-400 text-slate-950' : 'bg-sky-600 text-white'} font-bold text-[11px] flex items-center justify-center shrink-0">${esc(r.initials || 'AW')}</div>
+                                            <div>
+                                                <div class="font-bold text-slate-900">${esc(r.full_name)} ${isSelf ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-slate-200 text-slate-700 text-[10px]">Anda</span>' : ''}</div>
+                                                <div class="text-[10px] text-slate-400">Dibuat: ${esc((r.created_at || '').slice(0, 10) || '-')}</div>
+                                            </div>
+                                        </div>
+                                    </td>
+                                    <td class="px-4 py-3 font-mono font-bold text-slate-800">${esc(r.username)}</td>
+                                    <td class="px-4 py-3">
+                                        <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${r.role === 'admin' ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-sky-100 text-sky-800 border border-sky-200'}">${r.role === 'admin' ? 'ADMIN' : 'STAFF'}</span>
+                                    </td>
+                                    <td class="px-4 py-3">
+                                        <div class="font-semibold text-slate-800">${esc(r.leader_scope || '-')}</div>
+                                        ${r.agent_key ? `<div class="text-[10px] font-mono text-slate-500">${esc(r.agent_key)}</div>` : ''}
+                                    </td>
+                                    <td class="px-4 py-3">
+                                        ${r.role === 'staff' && r.target_all !== null
+                                            ? `<span class="font-bold text-slate-800">${r.target_all}</span> <span class="text-[10px] text-slate-500">(${esc(r.target_level || '')}: ${r.target_reguler}+${r.target_yearly})</span>`
+                                            : '<span class="text-slate-400">-</span>'}
+                                    </td>
+                                    <td class="px-4 py-3">
+                                        <div class="flex flex-col items-start gap-1">
+                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${Number(r.is_active) === 1 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">${Number(r.is_active) === 1 ? 'Aktif' : 'Nonaktif'}</span>
+                                            ${Number(r.must_change_password) === 1 ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Wajib Ganti PW</span>' : ''}
+                                        </div>
+                                    </td>
+                                    <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
+                                        <button type="button" class="usr-edit-btn px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-800 font-semibold" data-id="${r.id}">Edit</button>
+                                        <button type="button" class="usr-pw-btn px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-bold" data-id="${r.id}">Reset PW</button>
+                                        ${!isSelf ? `
+                                            <button type="button" class="usr-toggle-btn px-2.5 py-1.5 rounded-lg ${Number(r.is_active) === 1 ? 'bg-rose-50 hover:bg-rose-100 text-rose-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} font-semibold" data-id="${r.id}" data-active="${r.is_active}">
+                                                ${Number(r.is_active) === 1 ? 'Nonaktifkan' : 'Aktifkan'}
+                                            </button>
+                                        ` : ''}
+                                    </td>
+                                </tr>`;
+                            }).join('') : `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400 font-semibold">Tidak ada akun sesuai filter.</td></tr>`}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        `;
+
+        document.getElementById('uf-apply-btn').addEventListener('click', () => {
+            state.userFilters.role = document.getElementById('uf-role').value;
+            state.userFilters.status = document.getElementById('uf-status').value;
+            state.userFilters.search = document.getElementById('uf-search').value.trim();
+            renderCurrentPage();
+        });
+        document.getElementById('uf-search').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') document.getElementById('uf-apply-btn').click();
+        });
+        document.getElementById('usr-add-btn').addEventListener('click', () => openUserModal(null));
+        document.querySelectorAll('.usr-edit-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+                const row = state.usersCache.find((x) => Number(x.id) === Number(b.dataset.id));
+                if (row) openUserModal(row);
+            });
+        });
+        document.querySelectorAll('.usr-pw-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+                const row = state.usersCache.find((x) => Number(x.id) === Number(b.dataset.id));
+                if (row) openUserResetPwModal(row);
+            });
+        });
+        document.querySelectorAll('.usr-toggle-btn').forEach((b) => {
+            b.addEventListener('click', async () => {
+                const row = state.usersCache.find((x) => Number(x.id) === Number(b.dataset.id));
+                if (!row) return;
+                const willEnable = Number(b.dataset.active) === 0;
+                const ok = await askConfirm(
+                    willEnable ? 'Aktifkan Akun' : 'Nonaktifkan Akun',
+                    willEnable
+                        ? `Aktifkan kembali akses login untuk ${row.full_name} (${row.username})?`
+                        : `Nonaktifkan akses login ${row.full_name} (${row.username})? Histori lead & absensi tetap aman.`,
+                    willEnable ? 'Aktifkan' : 'Nonaktifkan',
+                    !willEnable
+                );
+                if (!ok) return;
+                try {
+                    if (willEnable) {
+                        await api('api/users.php', { method: 'PUT', body: JSON.stringify({ action: 'update', id: row.id, is_active: 1 }) });
+                        toast(`Akun '${row.username}' diaktifkan.`, 'success');
+                    } else {
+                        await api('api/users.php', { method: 'DELETE', body: JSON.stringify({ id: row.id }) });
+                        toast(`Akun '${row.username}' dinonaktifkan.`, 'info');
+                    }
+                    renderCurrentPage();
+                } catch (err) { toast(err.message, 'error'); }
+            });
+        });
+    }
+
     /* ==================== GLOBAL EVENT BINDINGS ==================== */
     window.__awDemoSwitch = async function (username) {
         try {
@@ -1657,6 +1950,157 @@
                     await api('api/telegram_notify.php', { method: 'POST', body: JSON.stringify(payload) });
                     window.__closeModal('tg-preview-modal');
                     toast('Rekap berhasil dikirim ke Telegram!', 'success');
+                } catch (err) {
+                    toast(err.message, 'error');
+                }
+            });
+        }
+
+        // Bindings Modal Kelola Akun (Menu 8 Admin)
+        const umRole = document.getElementById('um-role');
+        if (umRole) umRole.addEventListener('change', toggleStaffFieldsInUserModal);
+        const umLevel = document.getElementById('um-target-level');
+        if (umLevel) {
+            umLevel.addEventListener('change', () => {
+                if (umLevel.value === 'ASSOCIATE') {
+                    document.getElementById('um-target-reg').value = 46;
+                    document.getElementById('um-target-yr').value = 4;
+                } else {
+                    document.getElementById('um-target-reg').value = 50;
+                    document.getElementById('um-target-yr').value = 5;
+                }
+            });
+        }
+        const umPwGen = document.getElementById('um-pw-gen');
+        if (umPwGen) {
+            umPwGen.addEventListener('click', () => {
+                const pw = generateStrongPassword(12);
+                const p1 = document.getElementById('um-password');
+                const p2 = document.getElementById('um-password-confirm');
+                p1.value = pw;
+                p2.value = pw;
+                p1.type = 'text';
+                p2.type = 'text';
+                document.getElementById('um-pw-toggle').textContent = 'Sembunyikan';
+            });
+        }
+        const umPwToggle = document.getElementById('um-pw-toggle');
+        if (umPwToggle) {
+            umPwToggle.addEventListener('click', () => {
+                const p1 = document.getElementById('um-password');
+                const p2 = document.getElementById('um-password-confirm');
+                const show = p1.type === 'password';
+                p1.type = show ? 'text' : 'password';
+                p2.type = show ? 'text' : 'password';
+                umPwToggle.textContent = show ? 'Sembunyikan' : 'Lihat';
+            });
+        }
+        const upwGen = document.getElementById('upw-gen');
+        if (upwGen) {
+            upwGen.addEventListener('click', () => {
+                const pw = generateStrongPassword(12);
+                const p1 = document.getElementById('upw-new');
+                const p2 = document.getElementById('upw-confirm');
+                p1.value = pw;
+                p2.value = pw;
+                p1.type = 'text';
+                p2.type = 'text';
+                document.getElementById('upw-toggle').textContent = 'Sembunyikan';
+            });
+        }
+        const upwToggle = document.getElementById('upw-toggle');
+        if (upwToggle) {
+            upwToggle.addEventListener('click', () => {
+                const p1 = document.getElementById('upw-new');
+                const p2 = document.getElementById('upw-confirm');
+                const show = p1.type === 'password';
+                p1.type = show ? 'text' : 'password';
+                p2.type = show ? 'text' : 'password';
+                upwToggle.textContent = show ? 'Sembunyikan' : 'Lihat';
+            });
+        }
+        const ucredCopy = document.getElementById('ucred-copy-btn');
+        if (ucredCopy) {
+            ucredCopy.addEventListener('click', async () => {
+                const txt = document.getElementById('ucred-text').textContent || '';
+                try {
+                    await navigator.clipboard.writeText(txt);
+                    toast('Kredensial disalin ke clipboard!', 'success');
+                } catch (_) {
+                    toast('Silakan blok teks lalu tekan Ctrl+C.', 'info');
+                }
+            });
+        }
+
+        const umForm = document.getElementById('user-manage-form');
+        if (umForm) {
+            umForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const id = Number(document.getElementById('um-id').value || 0);
+                const role = document.getElementById('um-role').value;
+                const payload = {
+                    full_name: document.getElementById('um-fullname').value.trim(),
+                    role,
+                    initials: document.getElementById('um-initials').value.trim().toUpperCase(),
+                    leader_scope: document.getElementById('um-leader').value.trim(),
+                    agent_key: document.getElementById('um-agent-key').value.trim().toUpperCase(),
+                    is_active: document.getElementById('um-active').checked ? 1 : 0,
+                    must_change_password: document.getElementById('um-must-change').checked ? 1 : 0,
+                    period_month: state.filters.month,
+                };
+                if (role === 'staff') {
+                    payload.target_level = document.getElementById('um-target-level').value;
+                    payload.target_reguler = Number(document.getElementById('um-target-reg').value || 0);
+                    payload.target_yearly = Number(document.getElementById('um-target-yr').value || 0);
+                }
+                try {
+                    if (id > 0) {
+                        payload.action = 'update';
+                        payload.id = id;
+                        await api('api/users.php', { method: 'PUT', body: JSON.stringify(payload) });
+                        window.__closeModal('user-form-modal');
+                        toast('Akun berhasil diperbarui.', 'success');
+                        renderCurrentPage();
+                    } else {
+                        const pw = document.getElementById('um-password').value;
+                        payload.username = document.getElementById('um-username').value.trim().toLowerCase();
+                        payload.password = pw;
+                        payload.password_confirm = document.getElementById('um-password-confirm').value;
+                        const r = await api('api/users.php', { method: 'POST', body: JSON.stringify(payload) });
+                        window.__closeModal('user-form-modal');
+                        toast(`Akun '${r.data.username}' berhasil dibuat!`, 'success');
+                        showCredentialsModal(r.data.username, r.data.full_name, r.data.role, pw, 'Akun Baru');
+                        renderCurrentPage();
+                    }
+                } catch (err) {
+                    toast(err.message, 'error');
+                }
+            });
+        }
+
+        const upwForm = document.getElementById('user-pw-form');
+        if (upwForm) {
+            upwForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const id = Number(document.getElementById('upw-id').value || 0);
+                const username = document.getElementById('upw-username').value;
+                const newPw = document.getElementById('upw-new').value;
+                try {
+                    await api('api/users.php', {
+                        method: 'PUT',
+                        body: JSON.stringify({
+                            action: 'reset_password',
+                            id,
+                            new_password: newPw,
+                            confirm_password: document.getElementById('upw-confirm').value,
+                            must_change_password: document.getElementById('upw-must-change').checked ? 1 : 0,
+                        }),
+                    });
+                    const row = state.usersCache.find((x) => Number(x.id) === id);
+                    window.__closeModal('user-pw-modal');
+                    toast(`Password '${username}' berhasil direset.`, 'success');
+                    showCredentialsModal(username, row ? row.full_name : username, row ? row.role : '', newPw, 'Reset Password');
+                    renderCurrentPage();
                 } catch (err) {
                     toast(err.message, 'error');
                 }

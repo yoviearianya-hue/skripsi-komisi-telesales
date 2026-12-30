@@ -268,6 +268,10 @@ $bootState = [
                 <span class="w-6 h-6 rounded-lg bg-slate-800 text-sky-400 flex items-center justify-center text-xs font-bold">7</span>
                 <span>7. S&amp;K Area</span>
             </button>
+            <button id="nav-users-btn" type="button" data-page="users" class="nav-item hidden w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/60 transition text-left">
+                <span class="w-6 h-6 rounded-lg bg-amber-500/20 text-amber-400 flex items-center justify-center text-xs font-bold">8</span>
+                <span>8. Kelola Akun</span>
+            </button>
 
             <div class="pt-4 mt-4 border-t border-slate-800/80">
                 <div class="px-3 mb-2 text-[10px] font-bold uppercase tracking-wider text-slate-500">Portal Existing Terhubung</div>
@@ -423,6 +427,147 @@ $bootState = [
                 <button type="button" onclick="window.__closeModal('tg-preview-modal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">Tutup</button>
                 <button id="tg-send-now-btn" type="button" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Kirim ke Telegram</button>
             </div>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL CREATE / EDIT AKUN ADMIN & STAFF (Menu 8 Admin) -->
+<div id="user-form-modal" class="hidden fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+            <div>
+                <h3 id="user-modal-title" class="text-lg font-bold text-slate-900 font-display">Tambah Akun Baru</h3>
+                <p id="user-modal-sub" class="text-xs text-slate-500">Buat akun Admin atau Staff/Agent untuk login Command Center ALFA WOLF SQUAD.</p>
+            </div>
+            <button type="button" onclick="window.__closeModal('user-form-modal')" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
+        </div>
+        <form id="user-manage-form" class="mt-4 space-y-3">
+            <input type="hidden" id="um-id">
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div>
+                    <label for="um-username" class="block text-xs font-semibold text-slate-700 mb-1">Username *</label>
+                    <input id="um-username" type="text" required autocomplete="off" placeholder="contoh: budi.oxy" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm font-mono lowercase">
+                    <p class="text-[11px] text-slate-400 mt-0.5">3-40 karakter: huruf kecil, angka, titik, <code>_</code>, atau <code>-</code>.</p>
+                </div>
+                <div>
+                    <label for="um-fullname" class="block text-xs font-semibold text-slate-700 mb-1">Nama Lengkap *</label>
+                    <input id="um-fullname" type="text" required autocomplete="off" placeholder="contoh: Budi Santoso" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
+                </div>
+            </div>
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div>
+                    <label for="um-role" class="block text-xs font-semibold text-slate-700 mb-1">Role Akun *</label>
+                    <select id="um-role" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white font-semibold">
+                        <option value="staff">Staff / Agent</option>
+                        <option value="admin">Admin / Leader</option>
+                    </select>
+                </div>
+                <div>
+                    <label for="um-initials" class="block text-xs font-semibold text-slate-700 mb-1">Inisial Avatar</label>
+                    <input id="um-initials" type="text" maxlength="10" placeholder="Otomatis" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm uppercase">
+                </div>
+                <div>
+                    <label for="um-leader" class="block text-xs font-semibold text-slate-700 mb-1">Scope Leader</label>
+                    <input id="um-leader" type="text" placeholder="Yovi Arian / Semua Leader" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
+                </div>
+            </div>
+            <div id="um-staff-fields" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div class="md:col-span-2">
+                    <label for="um-agent-key" class="block text-xs font-semibold text-slate-700 mb-1">Agent Key (Pencocokan SA Excel)</label>
+                    <input id="um-agent-key" type="text" placeholder="Otomatis HURUF BESAR dari Nama" class="w-full h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono uppercase bg-white">
+                </div>
+                <div>
+                    <label for="um-target-level" class="block text-xs font-semibold text-slate-700 mb-1">Level Target</label>
+                    <select id="um-target-level" class="w-full h-[42px] px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold">
+                        <option value="SENIOR">SENIOR (50+5)</option>
+                        <option value="ASSOCIATE">ASSOCIATE (46+4)</option>
+                    </select>
+                </div>
+                <div class="grid grid-cols-2 gap-2">
+                    <div>
+                        <label for="um-target-reg" class="block text-xs font-semibold text-slate-700 mb-1">Reg</label>
+                        <input id="um-target-reg" type="number" min="0" value="50" class="w-full h-[42px] px-2.5 rounded-xl border border-slate-300 text-xs bg-white">
+                    </div>
+                    <div>
+                        <label for="um-target-yr" class="block text-xs font-semibold text-slate-700 mb-1">Yearly</label>
+                        <input id="um-target-yr" type="number" min="0" value="5" class="w-full h-[42px] px-2.5 rounded-xl border border-slate-300 text-xs bg-white">
+                    </div>
+                </div>
+            </div>
+            <div id="um-password-box" class="bg-sky-50/70 border border-sky-200 rounded-xl p-3 space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <label for="um-password" class="text-xs font-bold text-sky-900">Password Awal * (min 8 karakter, huruf + angka)</label>
+                    <div class="flex items-center gap-1.5">
+                        <button id="um-pw-gen" type="button" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold">Generate Kuat</button>
+                        <button id="um-pw-toggle" type="button" class="px-2.5 py-1 rounded-lg bg-white border border-sky-300 text-sky-800 text-[11px] font-semibold">Lihat</button>
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-2">
+                    <input id="um-password" type="password" autocomplete="new-password" placeholder="Masukkan password awal..." class="w-full h-[42px] px-3 rounded-xl border border-sky-300 text-sm bg-white">
+                    <input id="um-password-confirm" type="password" autocomplete="new-password" placeholder="Ulangi password awal..." class="w-full h-[42px] px-3 rounded-xl border border-sky-300 text-sm bg-white">
+                </div>
+            </div>
+            <div class="flex flex-wrap items-center gap-5 pt-1">
+                <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input id="um-active" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-sky-600">
+                    <span>Akun Aktif (diizinkan login)</span>
+                </label>
+                <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                    <input id="um-must-change" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-amber-500">
+                    <span>Wajib ganti password saat login pertama</span>
+                </label>
+            </div>
+            <div class="pt-3 flex justify-end gap-2 border-t border-slate-200">
+                <button type="button" onclick="window.__closeModal('user-form-modal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">Batal</button>
+                <button id="um-submit-btn" type="submit" class="px-5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-sm font-bold">Simpan Akun</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL RESET PASSWORD AKUN ADMIN / STAFF (Menu 8 Admin) -->
+<div id="user-pw-modal" class="hidden fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6">
+        <div class="flex items-center justify-between border-b border-slate-200 pb-3">
+            <div>
+                <h3 class="text-lg font-bold text-slate-900 font-display">Reset Password Akun</h3>
+                <p id="upw-sub" class="text-xs text-slate-500 mt-0.5"></p>
+            </div>
+            <button type="button" onclick="window.__closeModal('user-pw-modal')" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
+        </div>
+        <form id="user-pw-form" class="mt-4 space-y-3">
+            <input type="hidden" id="upw-id">
+            <input type="hidden" id="upw-username">
+            <div class="flex items-center justify-between gap-2">
+                <label for="upw-new" class="text-xs font-bold text-slate-700">Password Baru * (huruf + angka, min 8)</label>
+                <div class="flex items-center gap-1.5">
+                    <button id="upw-gen" type="button" class="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white text-[11px] font-bold">Generate Kuat</button>
+                    <button id="upw-toggle" type="button" class="px-2.5 py-1 rounded-lg bg-slate-100 border border-slate-300 text-slate-700 text-[11px] font-semibold">Lihat</button>
+                </div>
+            </div>
+            <input id="upw-new" type="password" minlength="8" required autocomplete="new-password" placeholder="Masukkan password baru..." class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
+            <input id="upw-confirm" type="password" minlength="8" required autocomplete="new-password" placeholder="Ulangi password baru..." class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
+            <label class="inline-flex items-center gap-2 text-xs font-semibold text-slate-700 cursor-pointer">
+                <input id="upw-must-change" type="checkbox" checked class="w-4 h-4 rounded border-slate-300 text-amber-500">
+                <span>Wajib user ganti password saat login berikutnya</span>
+            </label>
+            <div class="pt-2 flex justify-end gap-2 border-t border-slate-200">
+                <button type="button" onclick="window.__closeModal('user-pw-modal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">Batal</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-sm font-bold">Simpan Password Baru</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL SALIN KREDENSIAL SEMENTARA (Tidak disimpan di server/localStorage) -->
+<div id="user-cred-modal" class="hidden fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6">
+        <h3 class="text-lg font-bold text-emerald-700 font-display">Kredensial Siap Dibagikan</h3>
+        <p class="text-xs text-slate-500 mt-1">Password hanya tampil sekali ini di browser Anda (server menyimpan hash BCrypt aman).</p>
+        <pre id="ucred-text" class="mt-3 p-3.5 rounded-xl bg-slate-900 text-emerald-300 text-xs font-mono whitespace-pre-wrap select-all"></pre>
+        <div class="mt-4 flex justify-end gap-2">
+            <button type="button" onclick="window.__closeModal('user-cred-modal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">Tutup</button>
+            <button id="ucred-copy-btn" type="button" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Salin Kredensial</button>
         </div>
     </div>
 </div>
