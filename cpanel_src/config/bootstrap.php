@@ -197,6 +197,7 @@ function bootstrap_session(): void
         }
     }
 
+    @ini_set('session.gc_maxlifetime', '28800'); // 8 jam — cukup untuk 1 shift Telesales (08:30-17:30 WIB)
     @ini_set('session.cookie_httponly', '1');
     @ini_set('session.use_only_cookies', '1');
     if (PHP_VERSION_ID >= 70300) {
@@ -232,11 +233,12 @@ function send_security_headers(bool $isApi = false): void
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
     header("Content-Security-Policy: frame-ancestors 'self';");
+    // Anti-cache untuk API maupun entry HTML agar token CSRF & sesi tidak pernah basi (bfcache / proxy / LiteSpeed)
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
     if ($isApi) {
         header('Content-Type: application/json; charset=utf-8');
-        header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
-        header('Pragma: no-cache');
-        header('Expires: 0');
     }
 }
 
@@ -270,6 +272,17 @@ function require_csrf_api(?array $body = null): void
 {
     $expected = get_csrf_token();
     $hdr = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
+    if ($hdr === '' && function_exists('getallheaders')) {
+        $all = getallheaders();
+        if (is_array($all)) {
+            foreach ($all as $k => $v) {
+                if (strtolower((string)$k) === 'x-csrf-token' && is_string($v)) {
+                    $hdr = $v;
+                    break;
+                }
+            }
+        }
+    }
     $postTok = (string)(($body['csrf_token'] ?? $_POST['csrf_token'] ?? ''));
     $tok = $hdr !== '' ? $hdr : $postTok;
     if ($expected === '' || $tok === '' || !hash_equals($expected, $tok)) {

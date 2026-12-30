@@ -117,17 +117,58 @@
         if (el) el.classList.add('hidden');
     };
 
+    async function refreshCsrfToken() {
+        const resp = await fetch('api/auth.php', {
+            method: 'GET',
+            headers: { 'Accept': 'application/json' },
+            credentials: 'same-origin',
+            cache: 'no-store',
+        });
+        const json = await resp.json().catch(() => null);
+        if (json && json.ok && json.data && json.data.csrf_token) {
+            state.csrf = json.data.csrf_token;
+            return json.data;
+        }
+        return null;
+    }
+
     async function api(url, opts = {}) {
-        const headers = Object.assign({ 'Accept': 'application/json' }, opts.headers || {});
         const method = (opts.method || 'GET').toUpperCase();
+        const isRetried = Boolean(opts._csrfRetried);
+        const fetchOpts = Object.assign({}, opts);
+        delete fetchOpts._csrfRetried;
+
+        const headers = Object.assign({ 'Accept': 'application/json' }, fetchOpts.headers || {});
         if (method !== 'GET') {
             headers['Content-Type'] = 'application/json';
             headers['X-CSRF-Token'] = state.csrf;
+            if (typeof fetchOpts.body === 'string' && fetchOpts.body.trim().startsWith('{')) {
+                try {
+                    const parsed = JSON.parse(fetchOpts.body);
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                        parsed.csrf_token = state.csrf;
+                        fetchOpts.body = JSON.stringify(parsed);
+                    }
+                } catch (_) { /* Biarkan body apa adanya */ }
+            }
         }
-        const resp = await fetch(url, Object.assign({}, opts, { headers, credentials: 'same-origin' }));
+        const resp = await fetch(url, Object.assign({}, fetchOpts, { headers, credentials: 'same-origin', cache: 'no-store' }));
         const json = await resp.json().catch(() => null);
         if (!json) throw new Error(`HTTP ${resp.status}: Respon server tidak valid.`);
         if (!resp.ok || !json.ok) {
+            // Auto-sinkron CSRF sekali jika tab lama / multi-tab / sesi sempat ter-rotate
+            if (resp.status === 403 && json.errors && json.errors.csrf === 'invalid' && method !== 'GET' && !isRetried) {
+                const authInfo = await refreshCsrfToken().catch(() => null);
+                if (authInfo && authInfo.csrf_token) {
+                    const isAuthCall = url.includes('auth.php');
+                    if (isAuthCall || authInfo.authenticated) {
+                        return api(url, Object.assign({}, opts, { _csrfRetried: true }));
+                    }
+                    state.user = null;
+                    syncAuthChrome();
+                    throw new Error('Sesi Anda telah berakhir. Silakan login kembali.');
+                }
+            }
             if (resp.status === 401 && !url.includes('auth.php')) {
                 state.user = null;
                 syncAuthChrome();
@@ -2233,21 +2274,41 @@
     };
 
     document.addEventListener('DOMContentLoaded', () => {
+        // Sinkron ulang token CSRF saat kembali dari bfcache atau tab background
+        window.addEventListener('pageshow', (ev) => {
+            if (ev.persisted) refreshCsrfToken().catch(() => {});
+        });
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                refreshCsrfToken().catch(() => {});
+            }
+        });
+
         const loginForm = document.getElementById('login-form');
         if (loginForm) {
             loginForm.addEventListener('submit', async (e) => {
                 e.preventDefault();
                 const errBox = document.getElementById('login-error');
+                const submitBtn = document.getElementById('login-submit-btn');
+                const pwEl = document.getElementById('login-password');
                 errBox.classList.add('hidden');
+                if (submitBtn) {
+                    submitBtn.disabled = true;
+                    submitBtn.textContent = 'Memproses login...';
+                }
                 try {
+                    // Selalu ambil CSRF terbaru agar tab lama / multi-tab / sesi baru tidak pernah gagal CSRF
+                    await refreshCsrfToken().catch(() => {});
                     const res = await api('api/auth.php', {
                         method: 'POST',
                         body: JSON.stringify({
                             action: 'login',
                             username: document.getElementById('login-username').value.trim(),
-                            password: document.getElementById('login-password').value,
+                            password: pwEl.value,
+                            csrf_token: state.csrf,
                         }),
                     });
+                    pwEl.value = '';
                     state.user = res.data.user;
                     state.csrf = res.data.csrf_token;
                     if (!state.user.can_access_command_center && state.user.can_access_legacy_portal) {
@@ -2262,6 +2323,11 @@
                 } catch (err) {
                     errBox.textContent = err.message;
                     errBox.classList.remove('hidden');
+                } finally {
+                    if (submitBtn) {
+                        submitBtn.disabled = false;
+                        submitBtn.textContent = 'Masuk ke Command Center';
+                    }
                 }
             });
         }
@@ -2289,6 +2355,8 @@
                     const r = await api('api/auth.php', { method: 'POST', body: JSON.stringify({ action: 'logout' }) });
                     state.csrf = r.data.csrf_token || state.csrf;
                     state.user = null;
+                    const pwEl = document.getElementById('login-password');
+                    if (pwEl) pwEl.value = '';
                     syncAuthChrome();
                 } catch (err) {
                     window.location.href = 'index.php?logout=1';
