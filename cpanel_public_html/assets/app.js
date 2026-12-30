@@ -3,6 +3,7 @@
     'use strict';
 
     const BOOT = window.__ALFA_BOOT || {};
+    const REF = window.__ALFA_REF || {};
     const TAXONOMY = BOOT.taxonomy || {};
     const REMARKS_LIST = Object.keys(TAXONOMY);
 
@@ -32,6 +33,8 @@
         saPreviewFile: '',
         userFilters: { role: '', status: '', search: '' },
         usersCache: [],
+        areaTab: 'clusters',
+        caFilters: { area: '', party: '', paket: '', search: '', onlyNotes: false },
     };
 
     const PAGE_META = {
@@ -40,8 +43,8 @@
         leads:      { title: '3. Input Lead Qiscus',  sub: 'Input Lead Sumber Qiscus, Validasi 11 Remarks, Alamat Lengkap & Koordinat' },
         progres:    { title: '4. Progres & Remarks',  sub: 'Matriks 12 Staff x 11 Remarks, Bottleneck & Auto-Match Sales Active' },
         sa_komisi:  { title: '5. SA & Komisi',        sub: 'Perhitungan SA/PPN/Tier Resmi, Upload Batch SheetJS, Lock & NoticeTelesalesBOT' },
-        packages:   { title: '6. Info Paket',         sub: 'Katalog Paket OxyLite Resmi & Kontak Marketing Yovi Oxygen (08179088885)' },
-        area_terms: { title: '7. S&K Area',           sub: 'Daftar 7 Kota Target Coverage, Dokumen Wajib, SLA & Promo' },
+        packages:   { title: '6. Info Paket',         sub: 'OxyLite, Stream Home (Inc PPN), Promo Dahsyat 12.12 (Exc PPN 11%) & Capitol Park' },
+        area_terms: { title: '7. S&K Area',           sub: 'Panduan Close Area, Update AP3/Biaya BM, Email BM ITC & 7 Kota Target Coverage' },
         users:      { title: '8. Kelola Akun',        sub: 'Buat Akun Admin/Staff, Atur Role, Agent Key, Target & Reset Password' },
     };
 
@@ -1339,48 +1342,207 @@
     }
 
     /* ==================== 6. INFO PAKET ==================== */
+    function renderUpdateBannerHtml() {
+        const updates = REF.updates || [];
+        if (!updates.length) return '';
+        const toneCls = {
+            sky: 'bg-sky-50 border-sky-200 text-sky-900',
+            amber: 'bg-amber-50 border-amber-200 text-amber-900',
+            emerald: 'bg-emerald-50 border-emerald-200 text-emerald-900',
+        };
+        const badgeCls = {
+            sky: 'bg-sky-600 text-white',
+            amber: 'bg-amber-500 text-slate-950',
+            emerald: 'bg-emerald-600 text-white',
+        };
+        return `
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                ${updates.map((u) => `
+                    <div class="rounded-2xl border p-3.5 shadow-sm ${toneCls[u.tone] || toneCls.sky}">
+                        <span class="inline-block px-2 py-0.5 rounded-md text-[10px] font-extrabold tracking-wider ${badgeCls[u.tone] || badgeCls.sky}">${esc(u.tag)}</span>
+                        <p class="text-xs font-semibold mt-1.5 leading-relaxed">${esc(u.text)}</p>
+                    </div>
+                `).join('')}
+            </div>
+        `;
+    }
+
     async function renderPackages(root) {
         const isAdm = state.user.role === 'admin';
         const res = await api('api/packages.php');
         const rows = res.data.rows || [];
+        const contact = REF.official_contact || { label: 'Yovi Oxygen', phone: '0817 9088 885', website: 'oxygenwifi.id' };
+        const stream = REF.stream_home_matrix || { speeds: [], rows: [], highlights: [] };
+        const promo = REF.promo_1212 || { tiers: [], addon: null };
+        const capitol = REF.capitol_park_prices || { items: [] };
+
         root.innerHTML = `
-            <div class="bg-gradient-to-r from-[#0B1324] to-[#0E3A5F] text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
+            <div class="bg-gradient-to-r from-[#0B1324] via-[#132242] to-[#0E3A5F] text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
                 <div>
-                    <div class="text-xs font-bold uppercase tracking-wider text-sky-300">Katalog Resmi Oxygen.id Home</div>
-                    <h3 class="text-lg font-extrabold font-display mt-0.5">Paket OxyLite &amp; Kontak Marketing</h3>
+                    <div class="text-xs font-bold uppercase tracking-wider text-sky-300">Katalog Resmi Oxygen.id &bull; ${esc(contact.website || 'oxygenwifi.id')}</div>
+                    <h3 class="text-lg lg:text-xl font-extrabold font-display mt-0.5">Daftar Harga Paket Aktif, Stream Home &amp; Promo 12.12</h3>
+                    <p class="text-xs text-slate-300 mt-1">Acuan resmi paket per 30 Des 2026 &mdash; khusus referensi tim di Menu 6 (tidak muncul di form Lead Qiscus).</p>
                 </div>
-                <div class="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold">Kontak Marketing Resmi: Yovi Oxygen &mdash; 08179088885</div>
+                <div class="px-4 py-2.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold shadow">
+                    Sales Resmi: ${esc(contact.label)} &mdash; ${esc(contact.phone)}
+                </div>
             </div>
 
-            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
-                ${rows.map((p) => `
-                    <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
-                        <div>
-                            <div class="flex items-center justify-between">
-                                <span class="px-2.5 py-1 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold">${esc(p.category)}</span>
-                                <span class="text-xs font-bold ${Number(p.is_active) ? 'text-emerald-600' : 'text-slate-400'}">${Number(p.is_active) ? 'Aktif' : 'Nonaktif'}</span>
-                            </div>
-                            <h4 class="text-lg font-extrabold text-slate-900 font-display mt-3">${esc(p.name)}</h4>
-                            <div class="text-sm font-bold text-sky-600">${esc(p.speed)}</div>
-                            <div class="text-2xl font-extrabold text-slate-900 mt-2 font-display">${fmtRp(p.price)}<span class="text-xs font-normal text-slate-500"> / bulan</span></div>
-                            <p class="text-xs text-slate-600 mt-2">${esc(p.promo || '-')}</p>
-                        </div>
-                        ${isAdm ? `<div class="mt-4 pt-3 border-t border-slate-100 flex justify-end gap-2">
-                            <button type="button" class="pkg-del-btn px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold" data-id="${p.id}">Hapus</button>
-                        </div>` : ''}
+            ${renderUpdateBannerHtml()}
+
+            <!-- 1. TABEL HARGA RESMI STREAM INTERNET ONLY (ACUAN GAMBAR 2 — SUDAH TERMASUK PPN) -->
+            ${stream.speeds.length ? `
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-emerald-50/60">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-900 font-display">${esc(stream.title)}</h3>
+                        <p class="text-[11px] text-slate-600 mt-0.5">${esc(stream.note || '')}</p>
                     </div>
-                `).join('')}
+                    <span class="px-3 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold">${esc(stream.badge)}</span>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-xs text-left">
+                        <thead class="bg-emerald-700 text-white uppercase text-[11px]">
+                            <tr>
+                                <th class="px-4 py-3">Periode Bayar (Internet Only)</th>
+                                ${stream.speeds.map((sp) => `<th class="px-4 py-3 text-right font-extrabold">${esc(sp)}</th>`).join('')}
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            ${stream.rows.map((rw) => `
+                                <tr class="hover:bg-emerald-50/40">
+                                    <td class="px-4 py-3 font-bold text-slate-900">${esc(rw.label)}</td>
+                                    ${rw.values.map((val) => `<td class="px-4 py-3 text-right font-extrabold text-slate-900 font-display">${fmtRp(val)}</td>`).join('')}
+                                </tr>
+                            `).join('')}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap gap-1.5">
+                        ${(stream.highlights || []).map((hl) => `<span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-bold">${esc(hl)}</span>`).join('')}
+                    </div>
+                    <div class="text-[11px] text-slate-500">Info Flyer: ${(contact.flyer_alt_contacts || []).map((c) => esc(c)).join(' / ')}</div>
+                </div>
+            </div>` : ''}
+
+            <!-- 2. PROMO DAHSYAT 12.12 ADVANCE PAYMENT (ACUAN GAMBAR 1 — SEBELUM PPN 11%) -->
+            ${(promo.tiers || []).length ? `
+            <div class="bg-[#0B1324] text-white rounded-2xl p-5 shadow-md space-y-4 border border-sky-500/20">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                        <span class="inline-block px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider">Promo Mega 12.12 &bull; Kuota Terbatas</span>
+                        <h3 class="text-lg font-extrabold font-display mt-1.5">${esc(promo.title)}</h3>
+                        <p class="text-xs text-sky-300">${esc(promo.subtitle)}</p>
+                    </div>
+                    <div class="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-slate-950 text-xs font-extrabold shadow">
+                        ${esc(promo.hero)}
+                    </div>
+                </div>
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                    ${promo.tiers.map((t) => {
+                        const isAmber = t.theme === 'amber';
+                        return `
+                        <div class="rounded-2xl border ${isAmber ? 'border-amber-400/50 bg-amber-500/10' : 'border-sky-400/40 bg-sky-500/10'} p-4 flex flex-col justify-between">
+                            <div>
+                                <div class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold ${isAmber ? 'bg-amber-400 text-slate-950' : 'bg-sky-400 text-slate-950'}">${esc(t.badge)}</div>
+                                <h4 class="text-base font-extrabold font-display mt-2">${esc(t.name)}</h4>
+                                <p class="text-xs text-slate-300 mb-3">${esc(t.desc)}</p>
+                                <div class="space-y-2.5">
+                                    ${t.items.map((it) => `
+                                        <div class="rounded-xl bg-slate-950/60 border border-white/10 p-3 flex items-center justify-between gap-2">
+                                            <div>
+                                                <div class="text-sm font-bold text-white">
+                                                    ${esc(it.name)}
+                                                    ${it.tag ? `<span class="ml-1.5 px-2 py-0.5 rounded bg-amber-400 text-slate-950 text-[10px] font-extrabold">${esc(it.tag)}</span>` : ''}
+                                                </div>
+                                                <div class="text-[11px] text-sky-300">Setara ${fmtRp(it.per_month)} / bln*</div>
+                                            </div>
+                                            <div class="text-base font-extrabold font-display text-amber-300 whitespace-nowrap">${fmtRp(it.total)}</div>
+                                        </div>
+                                    `).join('')}
+                                </div>
+                            </div>
+                            <div class="mt-3 flex flex-wrap gap-1.5">
+                                ${(t.perks || []).map((pk) => `<span class="px-2 py-0.5 rounded-md bg-white/10 text-slate-200 text-[10px] font-semibold">&check; ${esc(pk)}</span>`).join('')}
+                            </div>
+                        </div>`;
+                    }).join('')}
+                </div>
+                ${promo.addon ? `
+                <div class="rounded-xl bg-violet-500/15 border border-violet-400/30 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <div class="text-xs font-extrabold text-violet-200">${esc(promo.addon.name)}</div>
+                        <div class="text-[11px] text-slate-300">${esc(promo.addon.desc)}</div>
+                    </div>
+                    <div class="text-right">
+                        <div class="text-sm font-extrabold text-amber-300">${esc(promo.addon.price_label)}</div>
+                        <div class="text-[10px] text-slate-300">${esc(promo.addon.equivalent)}</div>
+                    </div>
+                </div>` : ''}
+                <p class="text-[11px] text-slate-400">${esc(promo.footnote)}</p>
+            </div>` : ''}
+
+            <!-- 3. HARGA KHUSUS CAPITOL PARK RESIDENCE -->
+            ${(capitol.items || []).length ? `
+            <div class="bg-white rounded-2xl border border-amber-200 p-5 shadow-sm flex flex-wrap items-center justify-between gap-4">
+                <div>
+                    <span class="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-[10px] font-extrabold uppercase">Close Area Khusus</span>
+                    <h4 class="text-sm font-extrabold text-slate-900 font-display mt-1.5">${esc(capitol.title)}</h4>
+                    <p class="text-xs text-slate-600 mt-0.5">${esc(capitol.note)}</p>
+                </div>
+                <div class="flex flex-wrap gap-2">
+                    ${capitol.items.map((cp) => `
+                        <div class="px-3.5 py-2 rounded-xl bg-slate-50 border border-slate-200 text-center">
+                            <div class="text-[11px] font-bold text-slate-500">${esc(cp.speed)}</div>
+                            <div class="text-sm font-extrabold text-slate-900 font-display">${fmtRp(cp.price)}</div>
+                        </div>
+                    `).join('')}
+                </div>
+            </div>` : ''}
+
+            <!-- 4. KATALOG EDITABLE DATABASE (OXYLITE & PAKET TAMBAHAN) -->
+            <div class="space-y-3">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-sm font-extrabold text-slate-900 font-display">Katalog Database Editable (OxyLite &amp; Tambahan &mdash; ${rows.length} Paket)</h3>
+                    <span class="text-[11px] text-slate-500">Dikelola langsung di MySQL oleh Admin</span>
+                </div>
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    ${rows.map((p) => `
+                        <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm flex flex-col justify-between">
+                            <div>
+                                <div class="flex items-center justify-between gap-2">
+                                    <span class="px-2.5 py-1 rounded-full bg-sky-100 text-sky-800 text-[11px] font-bold">${esc(p.category)}</span>
+                                    <span class="text-xs font-bold ${Number(p.is_active) ? 'text-emerald-600' : 'text-slate-400'}">${Number(p.is_active) ? 'Aktif' : 'Nonaktif'}</span>
+                                </div>
+                                <h4 class="text-lg font-extrabold text-slate-900 font-display mt-3">${esc(p.name)}</h4>
+                                <div class="text-sm font-bold text-sky-600">${esc(p.speed)}</div>
+                                <div class="text-2xl font-extrabold text-slate-900 mt-2 font-display">${fmtRp(p.price)}<span class="text-xs font-normal text-slate-500"> / bulan</span></div>
+                                <p class="text-xs text-slate-600 mt-2">${esc(p.promo || '-')}</p>
+                            </div>
+                            ${isAdm ? `<div class="mt-4 pt-3 border-t border-slate-100 flex justify-end gap-2">
+                                <button type="button" class="pkg-del-btn px-3 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs font-bold" data-id="${p.id}">Hapus</button>
+                            </div>` : ''}
+                        </div>
+                    `).join('')}
+                </div>
             </div>
 
             ${isAdm ? `
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <h3 class="text-sm font-bold text-slate-900 font-display mb-3">Tambah / Tambah Paket Baru</h3>
-                <form id="pkg-form" class="grid grid-cols-1 md:grid-cols-5 gap-3 items-end">
+                <h3 class="text-sm font-bold text-slate-900 font-display mb-3">Tambah Paket ke Database</h3>
+                <form id="pkg-form" class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
                     <input id="pkg-name" type="text" required placeholder="Nama Paket" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
                     <input id="pkg-speed" type="text" required placeholder="Kecepatan (mis. Up to 100 Mbps)" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
                     <input id="pkg-price" type="number" required placeholder="Harga (Rp)" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
+                    <select id="pkg-category" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold">
+                        <option value="OxyLite Home">OxyLite Home</option>
+                        <option value="Stream Home (Inc PPN)">Stream Home (Inc PPN)</option>
+                        <option value="Promo 12.12 (Exc PPN 11%)">Promo 12.12 (Exc PPN 11%)</option>
+                        <option value="Close Area Khusus">Close Area Khusus</option>
+                    </select>
                     <input id="pkg-promo" type="text" placeholder="Promo / Keterangan" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
-                    <button type="submit" class="h-[42px] rounded-xl bg-sky-600 text-white text-xs font-bold">Tambah Paket</button>
+                    <button type="submit" class="h-[42px] rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Tambah Paket</button>
                 </form>
             </div>` : ''}
         `;
@@ -1394,7 +1556,7 @@
                             name: document.getElementById('pkg-name').value.trim(),
                             speed: document.getElementById('pkg-speed').value.trim(),
                             price: Number(document.getElementById('pkg-price').value),
-                            category: 'OxyLite Home',
+                            category: document.getElementById('pkg-category').value,
                             promo: document.getElementById('pkg-promo').value.trim(),
                         }),
                     });
@@ -1416,57 +1578,333 @@
         }
     }
 
-    /* ==================== 7. S&K AREA ==================== */
+    /* ==================== 7. S&K AREA & PANDUAN CLOSE AREA ==================== */
     async function renderAreaTerms(root) {
         const isAdm = state.user.role === 'admin';
         const res = await api('api/area_terms.php');
-        const rows = res.data.rows || [];
-        root.innerHTML = `
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div class="px-5 py-4 border-b border-slate-200 font-bold text-sm text-slate-900 font-display">S&amp;K Area Target Coverage (${rows.length} Kota)</div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-xs text-left">
-                        <thead class="bg-slate-900 text-slate-100 uppercase text-[11px]">
-                            <tr>
-                                <th class="px-4 py-3">Kota</th>
-                                <th class="px-4 py-3">Koordinat Pusat</th>
-                                <th class="px-4 py-3">Status</th>
-                                <th class="px-4 py-3">Dokumen Wajib</th>
-                                <th class="px-4 py-3">ETA Instalasi</th>
-                                <th class="px-4 py-3">Promo</th>
-                                ${isAdm ? '<th class="px-4 py-3 text-right">Aksi</th>' : ''}
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-200">
-                            ${rows.map((r) => `
-                                <tr class="hover:bg-slate-50">
-                                    <td class="px-4 py-3 font-bold text-slate-900">${esc(r.city)}</td>
-                                    <td class="px-4 py-3 font-mono">${r.coords ? `<a class="text-sky-600 underline" target="_blank" rel="noopener" href="https://maps.google.com/?q=${encodeURIComponent(r.coords)}">${esc(r.coords)}</a>` : '-'}</td>
-                                    <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[11px]">${esc(r.status)}</span></td>
-                                    <td class="px-4 py-3">${esc(r.docs || '-')}</td>
-                                    <td class="px-4 py-3">${esc(r.eta || '-')}</td>
-                                    <td class="px-4 py-3">${esc(r.promo || '-')}</td>
-                                    ${isAdm ? `<td class="px-4 py-3 text-right"><button type="button" class="area-del-btn px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold" data-id="${r.id}">Hapus</button></td>` : ''}
-                                </tr>
-                            `).join('')}
-                        </tbody>
-                    </table>
+        const targetRows = res.data.rows || [];
+        const clusters = REF.clusters || [];
+        const ap3Areas = REF.ap3_areas || [];
+        const ap3Prices = REF.ap3_prices || [];
+        const bmFees = REF.bm_fees || [];
+        const itcBm = REF.itc_bm_emails || { cc: [], rows: [] };
+        const capitol = REF.capitol_park_prices || { items: [] };
+
+        const uniqueAreas = [...new Set(clusters.map((c) => c[0]))].sort();
+        const uniqueParties = [...new Set(clusters.map((c) => c[2]).filter(Boolean))].sort();
+        const uniquePakets = [...new Set(clusters.map((c) => c[3]).filter(Boolean))].sort();
+
+        const caf = state.caFilters;
+        const filteredClusters = clusters.filter((c) => {
+            if (caf.area && c[0] !== caf.area) return false;
+            if (caf.party && c[2] !== caf.party) return false;
+            if (caf.paket && c[3] !== caf.paket) return false;
+            if (caf.onlyNotes && !String(c[5] || '').trim()) return false;
+            if (caf.search) {
+                const hay = c.join(' ').toLowerCase();
+                if (!hay.includes(caf.search.toLowerCase())) return false;
+            }
+            return true;
+        });
+
+        const tab = state.areaTab || 'clusters';
+        const tabBtn = (id, label) => `
+            <button type="button" data-area-tab="${id}" class="area-tab-btn px-3.5 py-2 rounded-xl text-xs font-extrabold transition ${tab === id ? 'bg-slate-900 text-white shadow-sm' : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'}">
+                ${label}
+            </button>`;
+
+        const paketBadge = (pk) => {
+            const up = String(pk || '').toUpperCase();
+            if (up.includes('TIDAK BISA')) return 'bg-rose-100 text-rose-800 border border-rose-200';
+            if (up.includes('FTTX')) return 'bg-slate-200 text-slate-700';
+            if (up.includes('OXYLITE')) return 'bg-amber-100 text-amber-900 border border-amber-200';
+            if (up.includes('HOME')) return 'bg-emerald-100 text-emerald-800 border border-emerald-200';
+            return 'bg-sky-100 text-sky-800 border border-sky-200';
+        };
+
+        let bodyHtml = '';
+        if (tab === 'clusters') {
+            bodyHtml = `
+                <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm flex flex-wrap items-end gap-3">
+                    <div>
+                        <label for="ca-area" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Area</label>
+                        <select id="ca-area" class="h-[40px] max-w-[200px] px-3 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                            <option value="">Semua Area (${uniqueAreas.length})</option>
+                            ${uniqueAreas.map((a) => `<option value="${esc(a)}" ${caf.area === a ? 'selected' : ''}>${esc(a)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label for="ca-party" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">3 Party</label>
+                        <select id="ca-party" class="h-[40px] max-w-[160px] px-3 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                            <option value="">Semua 3 Party</option>
+                            ${uniqueParties.map((p) => `<option value="${esc(p)}" ${caf.party === p ? 'selected' : ''}>${esc(p)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div>
+                        <label for="ca-paket" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Paket</label>
+                        <select id="ca-paket" class="h-[40px] px-3 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                            <option value="">Semua Paket</option>
+                            ${uniquePakets.map((pk) => `<option value="${esc(pk)}" ${caf.paket === pk ? 'selected' : ''}>${esc(pk)}</option>`).join('')}
+                        </select>
+                    </div>
+                    <div class="flex-1 min-w-[180px]">
+                        <label for="ca-search" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Cari Cluster / Catatan</label>
+                        <input id="ca-search" type="text" value="${esc(caf.search)}" placeholder="contoh: M Town, CAELUS, Harco, Deposit, FTTX..." class="h-[40px] w-full px-3 rounded-xl border border-slate-300 text-xs">
+                    </div>
+                    <label class="h-[40px] px-3 rounded-xl bg-amber-50 border border-amber-200 inline-flex items-center gap-2 text-xs font-bold text-amber-900 cursor-pointer">
+                        <input id="ca-only-notes" type="checkbox" ${caf.onlyNotes ? 'checked' : ''} class="w-4 h-4 rounded border-amber-400">
+                        <span>Ada Catatan Saja</span>
+                    </label>
+                    <button id="ca-reset-btn" type="button" class="h-[40px] px-3.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-bold">Reset</button>
                 </div>
+
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div class="font-bold text-sm text-slate-900 font-display">Panduan S&amp;K Close Area (${filteredClusters.length} dari ${clusters.length} cluster)</div>
+                        <div class="text-[11px] text-slate-500">Duplikat identik sudah dirapikan otomatis</div>
+                    </div>
+                    <div class="overflow-x-auto max-h-[620px] overflow-y-auto">
+                        <table class="w-full text-xs text-left">
+                            <thead class="bg-slate-900 text-slate-100 uppercase text-[11px] sticky top-0 z-10">
+                                <tr>
+                                    <th class="px-3 py-3 w-12">No</th>
+                                    <th class="px-3 py-3">Area</th>
+                                    <th class="px-3 py-3 min-w-[210px]">Cluster / Tower</th>
+                                    <th class="px-3 py-3">3 Party</th>
+                                    <th class="px-3 py-3">Paket</th>
+                                    <th class="px-3 py-3">Segment Paket</th>
+                                    <th class="px-3 py-3 min-w-[240px]">Keterangan / Cara Input</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200">
+                                ${filteredClusters.length ? filteredClusters.map((c, idx) => `
+                                    <tr class="hover:bg-slate-50 ${String(c[5] || '').trim() ? 'bg-amber-50/35' : ''}">
+                                        <td class="px-3 py-2.5 text-slate-400 font-mono">${idx + 1}</td>
+                                        <td class="px-3 py-2.5 font-semibold text-slate-800">${esc(c[0])}</td>
+                                        <td class="px-3 py-2.5 font-bold text-slate-900">${esc(c[1])}</td>
+                                        <td class="px-3 py-2.5 font-mono text-[11px] text-slate-700">${esc(c[2] || '-')}</td>
+                                        <td class="px-3 py-2.5"><span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold whitespace-nowrap ${paketBadge(c[3])}">${esc(c[3] || '-')}</span></td>
+                                        <td class="px-3 py-2.5 text-slate-700">${esc(c[4] || '-')}</td>
+                                        <td class="px-3 py-2.5 ${String(c[5] || '').trim() ? 'font-semibold text-amber-900' : 'text-slate-400'}">${esc(c[5] || '-')}</td>
+                                    </tr>
+                                `).join('') : `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400 font-semibold">Tidak ada cluster sesuai filter.</td></tr>`}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        } else if (tab === 'ap3') {
+            bodyHtml = `
+                <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                    <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                        <div class="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900 font-display bg-sky-50">Update Close Area Berlangganan 3 Bulan (AP3 / AP6)</div>
+                        <div class="overflow-x-auto">
+                            <table class="w-full text-xs text-left">
+                                <thead class="bg-slate-900 text-slate-100 uppercase text-[11px]">
+                                    <tr>
+                                        <th class="px-3 py-2.5">Area</th>
+                                        <th class="px-3 py-2.5">3 Party</th>
+                                        <th class="px-3 py-2.5">Segment</th>
+                                        <th class="px-3 py-2.5">Keterangan</th>
+                                    </tr>
+                                </thead>
+                                <tbody class="divide-y divide-slate-200">
+                                    ${ap3Areas.map((a) => `
+                                        <tr class="hover:bg-slate-50">
+                                            <td class="px-3 py-2.5 font-bold text-slate-900">${esc(a.area)}</td>
+                                            <td class="px-3 py-2.5 font-mono text-[11px]">${esc(a.party)}</td>
+                                            <td class="px-3 py-2.5 font-semibold text-sky-700">${esc(a.segment)}</td>
+                                            <td class="px-3 py-2.5 text-slate-600">${esc(a.ket || '-')}</td>
+                                        </tr>
+                                    `).join('')}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <div class="space-y-5">
+                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                            <div class="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900 font-display bg-amber-50">Harga Paket 3 Bulan (AP3) &mdash; Sinkronisasi Label Speed</div>
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-xs text-left">
+                                    <thead class="bg-slate-900 text-slate-100 uppercase text-[11px]">
+                                        <tr>
+                                            <th class="px-3 py-2.5">Label Lama (Sheet)</th>
+                                            <th class="px-3 py-2.5">Speed Flyer Terbaru</th>
+                                            <th class="px-3 py-2.5 text-right">Harga AP3</th>
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-200">
+                                        ${ap3Prices.map((p) => `
+                                            <tr>
+                                                <td class="px-3 py-2.5 font-semibold text-slate-700">${esc(p.label_lama)}</td>
+                                                <td class="px-3 py-2.5 font-bold text-emerald-700">${esc(p.speed_flyer)}</td>
+                                                <td class="px-3 py-2.5 text-right font-extrabold text-slate-900">${fmtRp(p.price)}</td>
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                            <div class="px-4 py-2.5 bg-amber-50/70 border-t border-amber-200 text-[11px] text-amber-900 font-medium">
+                                Perhatikan: nominal Rp 801.900 / 945.000 / 1.215.000 / 1.458.000 pada tabel sheet lama sama dengan tarif <b>75 / 100 / 150 / 200 Mbps</b> pada flyer resmi terbaru (Menu 6). Selalu konfirmasi speed terbaru ke pelanggan.
+                            </div>
+                        </div>
+
+                        <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                            <div class="px-5 py-3.5 border-b border-slate-200 font-bold text-sm text-slate-900 font-display">Ringkasan Biaya BM (Building Management) &amp; Capitol Park</div>
+                            <div class="p-4 grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                                ${bmFees.map((b) => `
+                                    <div class="rounded-xl border ${b.fee === 'Free' ? 'border-emerald-200 bg-emerald-50' : 'border-rose-200 bg-rose-50'} px-3 py-2">
+                                        <div class="text-[11px] font-bold text-slate-700">${esc(b.property)}</div>
+                                        <div class="text-sm font-extrabold ${b.fee === 'Free' ? 'text-emerald-700' : 'text-rose-700'}">${esc(b.fee)}</div>
+                                    </div>
+                                `).join('')}
+                            </div>
+                            <div class="px-4 pb-4 text-xs text-slate-600">
+                                <b>Capitol Park Khusus:</b> ${(capitol.items || []).map((cp) => `${esc(cp.speed)} ${fmtRp(cp.price)}`).join(' &bull; ')} &mdash; ${esc(capitol.note || '')}
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            `;
+        } else if (tab === 'bm_email') {
+            bodyHtml = `
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                        <div>
+                            <div class="font-bold text-sm text-slate-900 font-display">Daftar Alamat Email BM All ITC (IBS)</div>
+                            <div class="text-[11px] text-slate-500">Gunakan tombol Salin untuk langsung menempel ke email pengajuan izin instalasi.</div>
+                        </div>
+                        <button type="button" class="copy-email-btn px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold" data-copy="${esc((itcBm.cc || []).join(', '))}">Salin Semua CC</button>
+                    </div>
+                    <div class="px-5 py-3 bg-sky-50 border-b border-sky-200 text-xs">
+                        <span class="font-bold text-sky-900">CC Wajib Tambahan:</span>
+                        <span class="font-mono text-sky-800 ml-1">${(itcBm.cc || []).map((em) => esc(em)).join(', ')}</span>
+                    </div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-left">
+                            <thead class="bg-slate-900 text-slate-100 uppercase text-[11px]">
+                                <tr>
+                                    <th class="px-4 py-3 w-12">No</th>
+                                    <th class="px-4 py-3">Mall / ITC</th>
+                                    <th class="px-4 py-3">Alamat Email BM</th>
+                                    <th class="px-4 py-3 text-right">Salin</th>
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200">
+                                ${(itcBm.rows || []).map((row) => `
+                                    <tr class="hover:bg-slate-50">
+                                        <td class="px-4 py-3 font-mono text-slate-400">${row.no}</td>
+                                        <td class="px-4 py-3 font-bold text-slate-900">${esc(row.name)}</td>
+                                        <td class="px-4 py-3 font-mono text-sky-800">${row.emails.map((em) => `<div>${esc(em)}</div>`).join('')}</td>
+                                        <td class="px-4 py-3 text-right">
+                                            <button type="button" class="copy-email-btn px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-800 font-bold" data-copy="${esc(row.emails.join(', '))}">Salin</button>
+                                        </td>
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            `;
+        } else {
+            bodyHtml = `
+                <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                    <div class="px-5 py-4 border-b border-slate-200 font-bold text-sm text-slate-900 font-display">S&amp;K Area Target Coverage (${targetRows.length} Kota &mdash; Database MySQL)</div>
+                    <div class="overflow-x-auto">
+                        <table class="w-full text-xs text-left">
+                            <thead class="bg-slate-900 text-slate-100 uppercase text-[11px]">
+                                <tr>
+                                    <th class="px-4 py-3">Kota</th>
+                                    <th class="px-4 py-3">Koordinat Pusat</th>
+                                    <th class="px-4 py-3">Status</th>
+                                    <th class="px-4 py-3">Dokumen Wajib</th>
+                                    <th class="px-4 py-3">ETA Instalasi</th>
+                                    <th class="px-4 py-3">Promo</th>
+                                    ${isAdm ? '<th class="px-4 py-3 text-right">Aksi</th>' : ''}
+                                </tr>
+                            </thead>
+                            <tbody class="divide-y divide-slate-200">
+                                ${targetRows.map((r) => `
+                                    <tr class="hover:bg-slate-50">
+                                        <td class="px-4 py-3 font-bold text-slate-900">${esc(r.city)}</td>
+                                        <td class="px-4 py-3 font-mono">${r.coords ? `<a class="text-sky-600 underline" target="_blank" rel="noopener" href="https://maps.google.com/?q=${encodeURIComponent(r.coords)}">${esc(r.coords)}</a>` : '-'}</td>
+                                        <td class="px-4 py-3"><span class="px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold text-[11px]">${esc(r.status)}</span></td>
+                                        <td class="px-4 py-3">${esc(r.docs || '-')}</td>
+                                        <td class="px-4 py-3">${esc(r.eta || '-')}</td>
+                                        <td class="px-4 py-3">${esc(r.promo || '-')}</td>
+                                        ${isAdm ? `<td class="px-4 py-3 text-right"><button type="button" class="area-del-btn px-2.5 py-1 rounded-lg bg-rose-50 text-rose-700 font-bold" data-id="${r.id}">Hapus</button></td>` : ''}
+                                    </tr>
+                                `).join('')}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+                ${isAdm ? `
+                <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
+                    <h3 class="text-sm font-bold text-slate-900 font-display mb-3">Tambah Area Target</h3>
+                    <form id="area-form" class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
+                        <input id="area-city" type="text" required placeholder="Nama Kota" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
+                        <input id="area-coords" type="text" placeholder="Koordinat" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
+                        <input id="area-status" type="text" value="Open Coverage" required class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
+                        <input id="area-docs" type="text" placeholder="Dokumen Wajib" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
+                        <input id="area-eta" type="text" placeholder="ETA" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
+                        <button type="submit" class="h-[42px] rounded-xl bg-sky-600 text-white text-xs font-bold">Simpan Area</button>
+                    </form>
+                </div>` : ''}
+            `;
+        }
+
+        root.innerHTML = `
+            ${renderUpdateBannerHtml()}
+            <div class="flex flex-wrap gap-2">
+                ${tabBtn('clusters', `Panduan Close Area (${clusters.length})`)}
+                ${tabBtn('ap3', 'Update AP3 (3 Bln) & Biaya BM')}
+                ${tabBtn('bm_email', `Email BM All ITC (${(itcBm.rows || []).length})`)}
+                ${tabBtn('targets', `Kota Target Coverage (${targetRows.length})`)}
             </div>
-            ${isAdm ? `
-            <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <h3 class="text-sm font-bold text-slate-900 font-display mb-3">Tambah Area Target</h3>
-                <form id="area-form" class="grid grid-cols-1 md:grid-cols-6 gap-3 items-end">
-                    <input id="area-city" type="text" required placeholder="Nama Kota" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
-                    <input id="area-coords" type="text" placeholder="Koordinat" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
-                    <input id="area-status" type="text" value="Open Coverage" required class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
-                    <input id="area-docs" type="text" placeholder="Dokumen Wajib" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
-                    <input id="area-eta" type="text" placeholder="ETA" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
-                    <button type="submit" class="h-[42px] rounded-xl bg-sky-600 text-white text-xs font-bold">Simpan Area</button>
-                </form>
-            </div>` : ''}
+            ${bodyHtml}
         `;
-        if (isAdm) {
+
+        document.querySelectorAll('.area-tab-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+                state.areaTab = b.dataset.areaTab;
+                renderCurrentPage();
+            });
+        });
+
+        if (tab === 'clusters') {
+            const syncCa = () => {
+                state.caFilters.area = document.getElementById('ca-area').value;
+                state.caFilters.party = document.getElementById('ca-party').value;
+                state.caFilters.paket = document.getElementById('ca-paket').value;
+                state.caFilters.search = document.getElementById('ca-search').value.trim();
+                state.caFilters.onlyNotes = document.getElementById('ca-only-notes').checked;
+                renderCurrentPage();
+            };
+            ['ca-area', 'ca-party', 'ca-paket', 'ca-only-notes'].forEach((id) => {
+                document.getElementById(id).addEventListener('change', syncCa);
+            });
+            document.getElementById('ca-search').addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') syncCa();
+            });
+            document.getElementById('ca-reset-btn').addEventListener('click', () => {
+                state.caFilters = { area: '', party: '', paket: '', search: '', onlyNotes: false };
+                renderCurrentPage();
+            });
+        } else if (tab === 'bm_email') {
+            document.querySelectorAll('.copy-email-btn').forEach((b) => {
+                b.addEventListener('click', async () => {
+                    const txt = b.dataset.copy || '';
+                    try {
+                        await navigator.clipboard.writeText(txt);
+                        toast(`Disalin: ${txt}`, 'success');
+                    } catch (_) {
+                        toast('Gagal menyalin otomatis, silakan salin manual.', 'info');
+                    }
+                });
+            });
+        } else if (tab === 'targets' && isAdm) {
             document.getElementById('area-form').addEventListener('submit', async (e) => {
                 e.preventDefault();
                 try {
@@ -1478,7 +1916,7 @@
                             status: document.getElementById('area-status').value.trim(),
                             docs: document.getElementById('area-docs').value.trim(),
                             eta: document.getElementById('area-eta').value.trim(),
-                            promo: 'Harga OxyLite',
+                            promo: 'Harga OxyLite / Home',
                         }),
                     });
                     toast('S&K Area disimpan.', 'success');

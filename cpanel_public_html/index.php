@@ -575,6 +575,7 @@ $bootState = [
 <script>
 window.__ALFA_BOOT = <?= json_encode($bootState, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_HEX_AMP | JSON_UNESCAPED_UNICODE) ?>;
 </script>
+<script src="assets/reference_data.js"></script>
 <script src="assets/app.js"></script>
 </body>
 </html>
