@@ -59,12 +59,16 @@ CREATE TABLE IF NOT EXISTS `qiscus_leads` (
   `sub_reason` VARCHAR(120) NOT NULL,
   `fu_datetime` DATETIME NULL,
   `notes` TEXT NULL,
+  `tms_status` VARCHAR(24) NOT NULL DEFAULT 'Belum Input',
+  `tms_updated_at` DATETIME NULL,
+  `tms_updated_by` INT(11) NULL,
   `updated_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   UNIQUE KEY `uk_qiscus_lead_code` (`lead_code`),
   KEY `idx_qiscus_date_agent` (`lead_date`, `agent_id`),
   KEY `idx_qiscus_phone` (`phone_normalized`),
   KEY `idx_qiscus_remarks_sub` (`remarks`, `sub_reason`),
+  KEY `idx_qiscus_tms_status` (`tms_status`),
   CONSTRAINT `fk_qiscus_agent` FOREIGN KEY (`agent_id`) REFERENCES `users` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 

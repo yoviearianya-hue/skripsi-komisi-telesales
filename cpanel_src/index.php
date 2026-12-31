@@ -250,7 +250,7 @@ $bootState = [
             </button>
             <button type="button" data-page="leads" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/60 transition text-left">
                 <span class="w-6 h-6 rounded-lg bg-slate-800 text-sky-400 flex items-center justify-center text-xs font-bold">3</span>
-                <span>3. Input Lead Qiscus</span>
+                <span>3. Input Lead Data</span>
             </button>
             <button type="button" data-page="progres" class="nav-item w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-semibold text-slate-300 hover:bg-slate-800/60 transition text-left">
                 <span class="w-6 h-6 rounded-lg bg-slate-800 text-sky-400 flex items-center justify-center text-xs font-bold">4</span>
@@ -331,7 +331,7 @@ $bootState = [
 <div id="lead-edit-modal" class="hidden fixed inset-0 z-[70] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
     <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto">
         <div class="flex items-center justify-between border-b border-slate-200 pb-3">
-            <h3 class="text-lg font-bold text-slate-900 font-display">Edit Lead Qiscus</h3>
+            <h3 class="text-lg font-bold text-slate-900 font-display">Edit Lead Data</h3>
             <button type="button" onclick="window.__closeModal('lead-edit-modal')" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
         </div>
         <form id="lead-edit-form" class="mt-4 space-y-3">
@@ -368,15 +368,46 @@ $bootState = [
                     <input id="edit-lead-fu" type="datetime-local" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
                 </div>
             </div>
-            <div>
-                <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan</label>
-                <input id="edit-lead-notes" type="text" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+                <div class="md:col-span-2">
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan</label>
+                    <input id="edit-lead-notes" type="text" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
+                </div>
+                <div>
+                    <label class="block text-xs font-semibold text-slate-700 mb-1">Status Input TMS</label>
+                    <select id="edit-lead-tms" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white font-semibold">
+                        <option value="Belum Input">Belum Input</option>
+                        <option value="Sudah Input">Sudah Input</option>
+                    </select>
+                </div>
             </div>
             <div class="pt-3 flex justify-end gap-2">
                 <button type="button" onclick="window.__closeModal('lead-edit-modal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">Batal</button>
                 <button type="submit" class="px-5 py-2 rounded-xl bg-sky-600 text-white text-sm font-bold hover:bg-sky-700">Simpan Perubahan</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- MODAL POP-UP KROSCEK & STATUS SUDAH TMS (Menu 3) -->
+<div id="lead-tms-modal" class="hidden fixed inset-0 z-[72] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-lg w-full p-6">
+        <div class="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+            <div>
+                <span id="tms-modal-badge" class="inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800">Kroscek Data TMS</span>
+                <h3 id="tms-modal-title" class="text-lg font-bold text-slate-900 font-display mt-1">Konfirmasi Input TMS</h3>
+                <p id="tms-modal-sub" class="text-xs text-slate-500 mt-0.5">Periksa kembali seluruh data pelanggan sebelum menandai Sudah Input TMS.</p>
+            </div>
+            <button type="button" onclick="window.__closeModal('lead-tms-modal')" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
+        </div>
+        <div id="tms-modal-summary" class="mt-4 rounded-xl bg-slate-50 border border-slate-200 p-4 text-xs space-y-2"></div>
+        <div class="mt-5 flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+            <button id="tms-modal-edit-btn" type="button" class="px-4 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-xs font-extrabold">Koreksi Data</button>
+            <div class="flex items-center gap-2">
+                <button type="button" onclick="window.__closeModal('lead-tms-modal')" class="px-3.5 py-2 rounded-xl border border-slate-300 text-slate-700 text-xs font-semibold">Tutup</button>
+                <button id="tms-modal-confirm-btn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">Ya, Sudah Sesuai &amp; Tandai Sudah TMS</button>
+            </div>
+        </div>
     </div>
 </div>
 

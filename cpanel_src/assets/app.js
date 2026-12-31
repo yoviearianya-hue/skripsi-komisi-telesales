@@ -19,6 +19,7 @@
             remarks: '',
             subReason: '',
             agentId: '',
+            tmsStatus: '',
             search: '',
             attMode: 'day',
             attDate: BOOT.today_wib || new Date().toISOString().slice(0, 10),
@@ -40,7 +41,7 @@
     const PAGE_META = {
         overview:   { title: '1. Overview',           sub: '5 KPI Funnel Qiscus, Highlight Sub-Reason & 3 Grafik Analitik' },
         attendance: { title: '2. Absensi Tim',        sub: 'Auto-Absensi Login WIB (Sen-Jum 08:30-17:30, Sab & Min 08:30-15:00)' },
-        leads:      { title: '3. Input Lead Qiscus',  sub: 'Input Lead Sumber Qiscus, Validasi 11 Remarks, Alamat Lengkap & Koordinat' },
+        leads:      { title: '3. Input Lead Data',    sub: 'Input Lead Data Sumber Qiscus, Validasi 11 Remarks, Alamat Lengkap, Koordinat & Status Input TMS' },
         progres:    { title: '4. Progres & Remarks',  sub: 'Matriks 12 Staff x 11 Remarks, Bottleneck & Auto-Match Sales Active' },
         sa_komisi:  { title: '5. SA & Komisi',        sub: 'Perhitungan SA/PPN/Tier Resmi, Upload Batch SheetJS, Lock & NoticeTelesalesBOT' },
         packages:   { title: '6. Info Paket',         sub: 'OxyLite, Stream Home (Inc PPN), Promo Dahsyat 12.12 (Exc PPN 11%) & Capitol Park' },
@@ -375,7 +376,7 @@
             ${renderFilterControlsHtml()}
             <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
                 <div class="bg-white rounded-2xl border border-slate-200 p-4 border-l-4 border-l-sky-500 shadow-sm">
-                    <div class="text-[11px] font-bold uppercase text-slate-500">Total Lead Qiscus</div>
+                    <div class="text-[11px] font-bold uppercase text-slate-500">Total Lead Data</div>
                     <div class="text-2xl font-extrabold text-slate-900 mt-1 font-display">${k.total_leads}</div>
                     <div class="text-[11px] text-slate-500 mt-1">Sumber Qiscus Tervalidasi</div>
                 </div>
@@ -437,7 +438,7 @@
             </div>
 
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
-                <h3 class="text-sm font-bold text-slate-900 mb-3 font-display">Tren Lead Qiscus vs SA Harian</h3>
+                <h3 class="text-sm font-bold text-slate-900 mb-3 font-display">Tren Lead Data vs SA Harian</h3>
                 <div class="h-72"><canvas id="chart-trend"></canvas></div>
             </div>
         `;
@@ -479,7 +480,7 @@
             data: {
                 labels: d.daily_trend.map((t) => t.date),
                 datasets: [
-                    { label: 'Lead Qiscus', data: d.daily_trend.map((t) => t.leads), borderColor: '#0EA5E9', backgroundColor: 'rgba(14,165,233,0.12)', tension: 0.3, fill: true },
+                    { label: 'Lead Data', data: d.daily_trend.map((t) => t.leads), borderColor: '#0EA5E9', backgroundColor: 'rgba(14,165,233,0.12)', tension: 0.3, fill: true },
                     { label: 'Sales Active (SA)', data: d.daily_trend.map((t) => t.sa), borderColor: '#F59E0B', backgroundColor: 'rgba(245,158,11,0.12)', tension: 0.3, fill: true },
                 ],
             },
@@ -606,7 +607,88 @@
         });
     }
 
-    /* ==================== 3. INPUT LEAD QISCUS ==================== */
+    /* ==================== 3. INPUT LEAD DATA ==================== */
+    function openLeadEditModal(row) {
+        if (!row) return;
+        document.getElementById('edit-lead-id').value = row.id;
+        document.getElementById('edit-lead-name').value = row.customer_name;
+        document.getElementById('edit-lead-phone').value = row.phone_normalized;
+        document.getElementById('edit-lead-coords').value = row.coords || '';
+        document.getElementById('edit-lead-alamat').value = row.alamat_lengkap;
+        document.getElementById('edit-lead-fu').value = row.fu_datetime ? row.fu_datetime.replace(' ', 'T').slice(0, 16) : '';
+        document.getElementById('edit-lead-notes').value = row.notes || '';
+        const editTms = document.getElementById('edit-lead-tms');
+        if (editTms) editTms.value = (row.tms_status === 'Sudah Input') ? 'Sudah Input' : 'Belum Input';
+        populateRemarksSelect(
+            document.getElementById('edit-lead-remarks'),
+            document.getElementById('edit-lead-sub'),
+            row.remarks,
+            row.sub_reason,
+            false
+        );
+        document.getElementById('lead-edit-modal').classList.remove('hidden');
+    }
+
+    function openLeadTmsModal(row) {
+        if (!row) return;
+        const isSudah = (row.tms_status === 'Sudah Input');
+        const nextStatus = isSudah ? 'Belum Input' : 'Sudah Input';
+        const badge = document.getElementById('tms-modal-badge');
+        const title = document.getElementById('tms-modal-title');
+        const sub = document.getElementById('tms-modal-sub');
+        const sum = document.getElementById('tms-modal-summary');
+        const editBtn = document.getElementById('tms-modal-edit-btn');
+        const confirmBtn = document.getElementById('tms-modal-confirm-btn');
+
+        badge.textContent = isSudah ? 'Sudah Input TMS' : 'Kroscek Ulang Sebelum TMS';
+        badge.className = isSudah
+            ? 'inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-emerald-100 text-emerald-800'
+            : 'inline-block px-2.5 py-0.5 rounded-full text-[10px] font-extrabold uppercase tracking-wider bg-amber-100 text-amber-800';
+        title.textContent = isSudah ? 'Kroscek / Batalkan Status Sudah TMS?' : 'Pastikan Data Sudah Benar & Input TMS';
+        sub.textContent = isSudah
+            ? 'Jika ada salah ketik/koreksi data, klik Koreksi Data atau kembalikan status ke Belum Input.'
+            : 'Periksa kembali Nama, No. HP, Alamat Lengkap, Titik Koordinat, dan Remarks sebelum menandai Sudah Input TMS.';
+
+        sum.innerHTML = `
+            <div class="grid grid-cols-3 gap-2"><span class="text-slate-500 font-semibold">Kode / Agent</span><span class="col-span-2 font-bold text-slate-900">${esc(row.lead_code)} &bull; ${esc(row.agent_name || '-')}</span></div>
+            <div class="grid grid-cols-3 gap-2"><span class="text-slate-500 font-semibold">Nama Pelanggan</span><span class="col-span-2 font-bold text-slate-900">${esc(row.customer_name)}</span></div>
+            <div class="grid grid-cols-3 gap-2"><span class="text-slate-500 font-semibold">No. HP</span><span class="col-span-2 font-mono font-bold text-slate-900">${esc(row.phone_normalized)}</span></div>
+            <div class="grid grid-cols-3 gap-2"><span class="text-slate-500 font-semibold">Alamat Lengkap</span><span class="col-span-2 text-slate-800">${esc(row.alamat_lengkap)}</span></div>
+            <div class="grid grid-cols-3 gap-2"><span class="text-slate-500 font-semibold">Titik Koordinat</span><span class="col-span-2 font-mono text-slate-800">${esc(row.coords || '-')}</span></div>
+            <div class="grid grid-cols-3 gap-2"><span class="text-slate-500 font-semibold">Remarks / Sub</span><span class="col-span-2 font-bold text-sky-800">${esc(row.remarks)} &mdash; ${esc(row.sub_reason)}</span></div>
+            <div class="grid grid-cols-3 gap-2"><span class="text-slate-500 font-semibold">Catatan</span><span class="col-span-2 text-slate-700">${esc(row.notes || '-')}</span></div>
+            <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-200"><span class="text-slate-500 font-semibold">Status TMS</span><span class="col-span-2 font-extrabold ${isSudah ? 'text-emerald-700' : 'text-amber-700'}">${esc(row.tms_status || 'Belum Input')}${row.tms_updated_at ? ` (${esc(row.tms_updated_at)} WIB)` : ''}</span></div>
+        `;
+
+        confirmBtn.textContent = isSudah ? 'Kembalikan ke Belum Input' : 'Ya, Sudah Sesuai & Tandai Sudah TMS';
+        confirmBtn.className = isSudah
+            ? 'px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 text-xs font-extrabold'
+            : 'px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold';
+
+        editBtn.onclick = () => {
+            window.__closeModal('lead-tms-modal');
+            openLeadEditModal(row);
+        };
+        confirmBtn.onclick = async () => {
+            confirmBtn.disabled = true;
+            try {
+                const r = await api('api/leads.php', {
+                    method: 'PUT',
+                    body: JSON.stringify({ action: 'toggle_tms', id: Number(row.id), tms_status: nextStatus }),
+                });
+                window.__closeModal('lead-tms-modal');
+                toast(r.message || 'Status Input TMS diperbarui.', nextStatus === 'Sudah Input' ? 'success' : 'info');
+                renderCurrentPage();
+            } catch (err) {
+                toast(err.message, 'error');
+            } finally {
+                confirmBtn.disabled = false;
+            }
+        };
+
+        document.getElementById('lead-tms-modal').classList.remove('hidden');
+    }
+
     function populateRemarksSelect(remEl, subEl, selectedRem = '', selectedSub = '', includeEmpty = true) {
         remEl.innerHTML = (includeEmpty ? '<option value="">— Pilih Remarks —</option>' : '')
             + REMARKS_LIST.map((r) => `<option value="${esc(r)}" ${r === selectedRem ? 'selected' : ''}>${esc(r)}</option>`).join('');
@@ -639,6 +721,14 @@
                     <option value="Invalid Number" ${state.filters.subReason === 'Invalid Number' ? 'selected' : ''}>Invalid Number</option>
                 </select>
             </div>
+            <div>
+                <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Input TMS</label>
+                <select id="flt-tms" class="h-[40px] px-3 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                    <option value="" ${state.filters.tmsStatus === '' ? 'selected' : ''}>Semua TMS</option>
+                    <option value="Belum Input" ${state.filters.tmsStatus === 'Belum Input' ? 'selected' : ''}>Belum Input</option>
+                    <option value="Sudah Input" ${state.filters.tmsStatus === 'Sudah Input' ? 'selected' : ''}>Sudah Input</option>
+                </select>
+            </div>
             ${isAdm ? `
             <div>
                 <label class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Filter Staff</label>
@@ -662,20 +752,22 @@
         }
         if (state.filters.remarks) qs.set('remarks', state.filters.remarks);
         if (state.filters.subReason) qs.set('sub_reason', state.filters.subReason);
+        if (state.filters.tmsStatus) qs.set('tms_status', state.filters.tmsStatus);
         if (isAdm && state.filters.agentId) qs.set('agent_id', state.filters.agentId);
         if (state.filters.search) qs.set('search', state.filters.search);
 
         const res = await api(`api/leads.php?${qs.toString()}`);
         state.leadsCache = res.data.rows || [];
         state.staffCache = res.data.staff || [];
+        const lSum = res.data.summary || { total: state.leadsCache.length, sudah_tms: 0, belum_tms: 0 };
 
         root.innerHTML = `
-            <!-- FORM INPUT LEAD QISCUS (4 BARIS RAPI SEJAJAR h-[44px], TANPA PAKET / AREA / TARGET CALL) -->
+            <!-- FORM INPUT LEAD DATA (4 BARIS RAPI SEJAJAR h-[44px], TANPA PAKET / AREA / TARGET CALL) -->
             <div class="bg-white rounded-2xl border border-slate-200 p-5 shadow-sm">
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <div>
-                        <h3 class="text-sm font-extrabold text-slate-900 font-display">Input Lead Baru</h3>
-                        <p class="text-xs text-slate-500">Wajib isi Alamat Lengkap &amp; Remarks Baku. Titik Koordinat wajib untuk COVER, UNCOVERAGE, PAID, dan ACTIVE.</p>
+                        <h3 class="text-sm font-extrabold text-slate-900 font-display">Input Lead Data Baru</h3>
+                        <p class="text-xs text-slate-500">Wajib isi Alamat Lengkap &amp; Remarks Baku. Titik Koordinat wajib untuk COVER, UNCOVERAGE, PAID, dan ACTIVE. Cek ulang lalu tandai <b>Sudah Input TMS</b> pada tabel hasil.</p>
                     </div>
                     <span class="inline-flex items-center px-3 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-700 text-xs font-bold">Sumber: Qiscus (Read-Only)</span>
                 </div>
@@ -717,19 +809,26 @@
                         </div>
                     </div>
                     <!-- Baris 4 -->
-                    <div class="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
-                        <div class="${isAdm ? 'md:col-span-2' : 'md:col-span-3'}">
+                    <div class="grid grid-cols-1 md:grid-cols-12 gap-3 items-end">
+                        <div class="${isAdm ? 'md:col-span-4' : 'md:col-span-7'}">
                             <label class="block text-xs font-semibold text-slate-700 mb-1">Catatan</label>
-                            <input id="in-lead-notes" type="text" placeholder="Catatan tambahan percakapan Qiscus..." class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
+                            <input id="in-lead-notes" type="text" placeholder="Catatan tambahan percakapan..." class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
+                        </div>
+                        <div class="md:col-span-3">
+                            <label class="block text-xs font-semibold text-slate-700 mb-1">Status Input TMS</label>
+                            <select id="in-lead-tms" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white font-semibold">
+                                <option value="Belum Input">Belum Input</option>
+                                <option value="Sudah Input">Sudah Input</option>
+                            </select>
                         </div>
                         ${isAdm ? `
-                        <div>
+                        <div class="md:col-span-3">
                             <label class="block text-xs font-semibold text-slate-700 mb-1">Atas Nama Staff</label>
                             <select id="in-lead-agent" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm bg-white">
                                 ${state.staffCache.map((s) => `<option value="${s.id}">${esc(s.full_name)}</option>`).join('')}
                             </select>
                         </div>` : ''}
-                        <div>
+                        <div class="md:col-span-2">
                             <button type="submit" class="w-full h-[44px] rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm shadow-sm">Simpan Lead</button>
                         </div>
                     </div>
@@ -740,7 +839,12 @@
 
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
                 <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
-                    <div class="text-xs font-bold text-slate-700">Total Tampil: <span class="text-sky-700">${state.leadsCache.length}</span> Lead Qiscus</div>
+                    <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
+                        <span class="px-3 py-1 rounded-full bg-slate-100 text-slate-800">Total: <span class="text-sky-700">${lSum.total}</span> Lead Data</span>
+                        <button type="button" id="chip-tms-sudah" class="px-3 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 transition">Sudah TMS: ${lSum.sudah_tms}</button>
+                        <button type="button" id="chip-tms-belum" class="px-3 py-1 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 transition">Belum TMS: ${lSum.belum_tms}</button>
+                        <span class="text-[11px] font-normal text-slate-500 ml-1">(Klik badge di kolom <b>Input TMS</b> untuk kroscek / koreksi)</span>
+                    </div>
                     <a href="api/leads.php?export=csv&${qs.toString()}" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Export CSV (Tanpa Paket)</a>
                 </div>
                 <div class="overflow-x-auto">
@@ -756,6 +860,7 @@
                                 <th class="px-3 py-3">Remarks</th>
                                 <th class="px-3 py-3">Jadwal FU</th>
                                 <th class="px-3 py-3">Catatan</th>
+                                <th class="px-3 py-3 text-center">Input TMS</th>
                                 <th class="px-3 py-3 text-right">Aksi</th>
                             </tr>
                         </thead>
@@ -764,6 +869,7 @@
                                 const meta = TAXONOMY[r.remarks] || {};
                                 const badgeCls = meta.badge || 'bg-slate-100 text-slate-800 border-slate-300';
                                 const cemBadge = meta.is_cem ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-red-800 text-white text-[9px] font-extrabold">CEM</span>' : '';
+                                const isSudahTms = (r.tms_status === 'Sudah Input');
                                 return `
                                 <tr class="hover:bg-slate-50 align-top">
                                     <td class="px-3 py-3 whitespace-nowrap font-mono text-[11px] text-slate-600">${esc(r.created_at_wib)}<div class="text-[10px] text-slate-400">${esc(r.lead_code)}</div></td>
@@ -786,12 +892,18 @@
                                     </td>
                                     <td class="px-3 py-3 whitespace-nowrap font-mono text-[11px]">${esc(r.fu_datetime || '-')}</td>
                                     <td class="px-3 py-3 max-w-[200px] text-slate-600">${esc(r.notes || '-')}</td>
+                                    <td class="px-3 py-3 whitespace-nowrap text-center">
+                                        <button type="button" class="lead-tms-btn px-2.5 py-1 rounded-full text-[10px] font-extrabold border transition ${isSudahTms ? 'bg-emerald-100 hover:bg-emerald-200 text-emerald-800 border-emerald-300' : 'bg-amber-50 hover:bg-amber-100 text-amber-800 border-amber-300'}" data-id="${r.id}">
+                                            ${isSudahTms ? '&check; Sudah Input' : 'Belum Input'}
+                                        </button>
+                                        ${r.tms_updated_at ? `<div class="text-[9px] text-slate-400 font-mono mt-1">${esc(r.tms_updated_at.slice(5, 16))}</div>` : ''}
+                                    </td>
                                     <td class="px-3 py-3 whitespace-nowrap text-right">
                                         <button type="button" class="lead-edit-btn px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-sky-100 font-semibold mr-1" data-id="${r.id}">Edit</button>
                                         <button type="button" class="lead-del-btn px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-semibold" data-id="${r.id}">Hapus</button>
                                     </td>
                                 </tr>`;
-                            }).join('') : `<tr><td colspan="10" class="px-4 py-8 text-center text-slate-500">Belum ada data Lead Qiscus untuk filter ini.</td></tr>`}
+                            }).join('') : `<tr><td colspan="11" class="px-4 py-8 text-center text-slate-500">Belum ada Lead Data untuk filter ini.</td></tr>`}
                         </tbody>
                     </table>
                 </div>
@@ -844,11 +956,18 @@
                     sub_reason: subEl.value,
                     fu_datetime: document.getElementById('in-lead-fu').value,
                     notes: document.getElementById('in-lead-notes').value.trim(),
+                    tms_status: document.getElementById('in-lead-tms').value,
                 };
                 const agSel = document.getElementById('in-lead-agent');
                 if (agSel) payload.agent_id = Number(agSel.value);
-                await api('api/leads.php', { method: 'POST', body: JSON.stringify(payload) });
-                toast('Lead Qiscus berhasil disimpan!', 'success');
+                const rPost = await api('api/leads.php', { method: 'POST', body: JSON.stringify(payload) });
+                const savedTms = rPost.data && rPost.data.lead ? rPost.data.lead.tms_status : payload.tms_status;
+                toast(
+                    savedTms === 'Sudah Input'
+                        ? 'Lead Data tersimpan & ditandai Sudah Input TMS!'
+                        : 'Lead Data tersimpan! Klik "Belum Input" pada kolom Input TMS setelah kroscek.',
+                    'success'
+                );
                 renderCurrentPage();
             } catch (err) {
                 toast(err.message, 'error');
@@ -857,34 +976,35 @@
 
         document.getElementById('flt-remarks').addEventListener('change', (e) => { state.filters.remarks = e.target.value; });
         document.getElementById('flt-sub').addEventListener('change', (e) => { state.filters.subReason = e.target.value; });
+        document.getElementById('flt-tms').addEventListener('change', (e) => { state.filters.tmsStatus = e.target.value; });
         document.getElementById('flt-search').addEventListener('input', (e) => { state.filters.search = e.target.value; });
+        document.getElementById('chip-tms-sudah').addEventListener('click', () => {
+            state.filters.tmsStatus = state.filters.tmsStatus === 'Sudah Input' ? '' : 'Sudah Input';
+            renderCurrentPage();
+        });
+        document.getElementById('chip-tms-belum').addEventListener('click', () => {
+            state.filters.tmsStatus = state.filters.tmsStatus === 'Belum Input' ? '' : 'Belum Input';
+            renderCurrentPage();
+        });
         bindFilterBar(() => renderCurrentPage());
+
+        document.querySelectorAll('.lead-tms-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+                const row = state.leadsCache.find((x) => Number(x.id) === Number(b.dataset.id));
+                if (row) openLeadTmsModal(row);
+            });
+        });
 
         document.querySelectorAll('.lead-edit-btn').forEach((b) => {
             b.addEventListener('click', () => {
                 const row = state.leadsCache.find((x) => Number(x.id) === Number(b.dataset.id));
-                if (!row) return;
-                document.getElementById('edit-lead-id').value = row.id;
-                document.getElementById('edit-lead-name').value = row.customer_name;
-                document.getElementById('edit-lead-phone').value = row.phone_normalized;
-                document.getElementById('edit-lead-coords').value = row.coords || '';
-                document.getElementById('edit-lead-alamat').value = row.alamat_lengkap;
-                document.getElementById('edit-lead-fu').value = row.fu_datetime ? row.fu_datetime.replace(' ', 'T').slice(0, 16) : '';
-                document.getElementById('edit-lead-notes').value = row.notes || '';
-                populateRemarksSelect(
-                    document.getElementById('edit-lead-remarks'),
-                    document.getElementById('edit-lead-sub'),
-                    row.remarks,
-                    row.sub_reason,
-                    false
-                );
-                document.getElementById('lead-edit-modal').classList.remove('hidden');
+                openLeadEditModal(row);
             });
         });
 
         document.querySelectorAll('.lead-del-btn').forEach((b) => {
             b.addEventListener('click', async () => {
-                const ok = await askConfirm('Hapus Lead Qiscus', 'Data lead ini akan dihapus permanen dari database. Lanjutkan?', 'Hapus Lead', true);
+                const ok = await askConfirm('Hapus Lead Data', 'Data lead ini akan dihapus permanen dari database. Lanjutkan?', 'Hapus Lead', true);
                 if (!ok) return;
                 try {
                     await api('api/leads.php', { method: 'DELETE', body: JSON.stringify({ id: Number(b.dataset.id) }) });
@@ -1422,7 +1542,7 @@
                 <div>
                     <div class="text-xs font-bold uppercase tracking-wider text-sky-300">Katalog Resmi Oxygen.id &bull; ${esc(contact.website || 'oxygenwifi.id')}</div>
                     <h3 class="text-lg lg:text-xl font-extrabold font-display mt-0.5">Daftar Harga Paket Aktif, Stream Home &amp; Promo 12.12</h3>
-                    <p class="text-xs text-slate-300 mt-1">Acuan resmi paket per 30 Des 2026 &mdash; khusus referensi tim di Menu 6 (tidak muncul di form Lead Qiscus).</p>
+                    <p class="text-xs text-slate-300 mt-1">Acuan resmi paket per 30 Des 2026 &mdash; khusus referensi tim di Menu 6 (tidak muncul di form Input Lead Data).</p>
                 </div>
                 <div class="px-4 py-2.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold shadow">
                     Sales Resmi: ${esc(contact.label)} &mdash; ${esc(contact.phone)}
@@ -2102,7 +2222,7 @@
                 <div class="bg-sky-50 rounded-2xl border border-sky-200 p-4 shadow-sm">
                     <div class="text-[11px] font-bold text-sky-800 uppercase">Akun Staff / Agent</div>
                     <div class="text-2xl font-extrabold text-sky-900 font-display mt-1">${s.staff || 0}</div>
-                    <div class="text-[11px] text-sky-700 mt-0.5">Auto-absensi &amp; lead Qiscus</div>
+                    <div class="text-[11px] text-sky-700 mt-0.5">Auto-absensi &amp; input lead data</div>
                 </div>
                 <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
                     <div class="text-[11px] font-bold text-slate-500 uppercase">Wajib Ganti Password</div>
@@ -2410,10 +2530,11 @@
                             sub_reason: document.getElementById('edit-lead-sub').value,
                             fu_datetime: document.getElementById('edit-lead-fu').value,
                             notes: document.getElementById('edit-lead-notes').value.trim(),
+                            tms_status: document.getElementById('edit-lead-tms').value,
                         }),
                     });
                     window.__closeModal('lead-edit-modal');
-                    toast('Lead Qiscus diperbarui.', 'success');
+                    toast('Lead Data diperbarui — silakan kroscek ulang status Input TMS.', 'success');
                     renderCurrentPage();
                 } catch (err) {
                     toast(err.message, 'error');
