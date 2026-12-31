@@ -11,6 +11,7 @@
 
 require_once __DIR__ . '/_init.php';
 require_once __DIR__ . '/../lib/remarks.php';
+require_once __DIR__ . '/../lib/gsheet_push.php';
 
 $u = require_api_auth();
 $pdo = db_require();
@@ -431,7 +432,12 @@ if ($method === 'POST') {
         'tms_status' => $d['tms_status'],
     ]);
 
-    json_response(true, ['lead' => fetch_lead_row_by_id($pdo, $newId, $hasTms)], 'Lead Data berhasil disimpan.', [], 201);
+    $createdRow = fetch_lead_row_by_id($pdo, $newId, $hasTms);
+    $gsPush = $createdRow ? gsheet_push_lead_event($pdo, 'upsert', $createdRow) : ['sent' => false];
+    $msgCreate = !empty($gsPush['sent'])
+        ? 'Lead Data berhasil disimpan & disinkronkan ke Google Sheet.'
+        : 'Lead Data berhasil disimpan.';
+    json_response(true, ['lead' => $createdRow, 'gsheet_sync' => $gsPush], $msgCreate, [], 201);
 }
 
 if ($method === 'PUT') {
@@ -471,10 +477,13 @@ if ($method === 'PUT') {
             'lead_code'  => $existing['lead_code'],
             'tms_status' => $newTms,
         ]);
+        $updatedTmsRow = fetch_lead_row_by_id($pdo, $leadId, $hasTms);
+        $gsPush = $updatedTmsRow ? gsheet_push_lead_event($pdo, 'upsert', $updatedTmsRow) : ['sent' => false];
         $msg = $newTms === 'Sudah Input'
             ? "Data '{$existing['customer_name']}' telah dikroscek & ditandai Sudah Input TMS."
             : "Status TMS '{$existing['customer_name']}' dikembalikan ke Belum Input untuk koreksi ulang.";
-        json_response(true, ['lead' => fetch_lead_row_by_id($pdo, $leadId, $hasTms)], $msg);
+        if (!empty($gsPush['sent'])) $msg .= ' (Tersinkron ke GSheet)';
+        json_response(true, ['lead' => $updatedTmsRow, 'gsheet_sync' => $gsPush], $msg);
     }
 
     $val = validate_and_sanitize_lead_payload($body, $u, $pdo, $existing);
@@ -538,7 +547,15 @@ if ($method === 'PUT') {
         'tms_status' => $d['tms_status'],
     ]);
 
-    json_response(true, ['lead' => fetch_lead_row_by_id($pdo, $leadId, $hasTms)], 'Lead Data berhasil diperbarui.');
+    $updatedRow = fetch_lead_row_by_id($pdo, $leadId, $hasTms);
+    $gsPush = $updatedRow ? gsheet_push_lead_event($pdo, 'upsert', $updatedRow, [
+        'lead_date'        => (string)$existing['lead_date'],
+        'phone_normalized' => (string)$existing['phone_normalized'],
+    ]) : ['sent' => false];
+    $msgUpd = !empty($gsPush['sent'])
+        ? 'Lead Data berhasil diperbarui & disinkronkan ke Google Sheet.'
+        : 'Lead Data berhasil diperbarui.';
+    json_response(true, ['lead' => $updatedRow, 'gsheet_sync' => $gsPush], $msgUpd);
 }
 
 if ($method === 'DELETE') {
@@ -560,7 +577,11 @@ if ($method === 'DELETE') {
     write_audit_log($pdo, $actorId, 'LEAD_DELETE', 'qiscus_leads', (string)$leadId, [
         'lead_code' => $existing['lead_code'],
     ]);
-    json_response(true, ['deleted_id' => $leadId], 'Lead Data berhasil dihapus.');
+    $gsPush = gsheet_push_lead_event($pdo, 'delete', $existing);
+    $msgDel = !empty($gsPush['sent'])
+        ? 'Lead Data berhasil dihapus & disinkronkan ke Google Sheet.'
+        : 'Lead Data berhasil dihapus.';
+    json_response(true, ['deleted_id' => $leadId, 'gsheet_sync' => $gsPush], $msgDel);
 }
 
 json_response(false, null, 'Metode HTTP tidak didukung.', [], 405);

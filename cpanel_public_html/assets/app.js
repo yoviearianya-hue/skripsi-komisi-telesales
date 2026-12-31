@@ -2441,14 +2441,25 @@
             };
             agSel.onchange = syncUrlField;
             syncUrlField();
+            const twoWay = Boolean(res.data.two_way_enabled);
+            const isAdmin = state.user && state.user.role === 'admin';
             const syncAllBtn = document.getElementById('ls-sync-all-btn');
             const syncAllBox = document.getElementById('ls-sync-all-progress');
+            const pushBtn = document.getElementById('ls-push-url-btn');
+            const fixTypoBtn = document.getElementById('ls-fix-typo-btn');
+            const twoWayBox = document.getElementById('ls-two-way-status');
             if (syncAllBox) { syncAllBox.classList.add('hidden'); syncAllBox.innerHTML = ''; }
             if (syncAllBtn) {
                 const linkedCount = leadSyncStaffCache.filter((s) => s.gsheet_url).length;
-                const isAdmin = state.user && state.user.role === 'admin';
                 syncAllBtn.classList.toggle('hidden', !isAdmin || linkedCount === 0);
                 syncAllBtn.textContent = `Sync Semua Staff Aktif (${linkedCount})`;
+            }
+            if (pushBtn) pushBtn.classList.toggle('hidden', !twoWay);
+            if (fixTypoBtn) fixTypoBtn.classList.toggle('hidden', !isAdmin);
+            if (twoWayBox) {
+                twoWayBox.innerHTML = twoWay
+                    ? '<span class="text-emerald-700 font-bold">Sync 2-Arah AKTIF:</span> Setiap input/edit/TMS/hapus otomatis dikirim ke tab Google Sheet staff.'
+                    : '<span class="text-amber-700 font-bold">Mode 1-Arah (GSheet &rarr; Sistem):</span> Untuk auto-push Sistem &rarr; GSheet &amp; auto-edit real-time, pasang Apps Script sesuai <code>GSHEET_TWO_WAY_SYNC_SETUP.md</code>.';
             }
             document.getElementById('lead-sync-modal').classList.remove('hidden');
         } catch (err) {
@@ -2907,6 +2918,40 @@
                 lsSyncAll.textContent = `Sync Semua Staff Aktif (${targets.length})`;
                 if (btnSingle) btnSingle.disabled = false;
                 renderCurrentPage();
+            });
+        }
+        const lsPushUrl = document.getElementById('ls-push-url-btn');
+        if (lsPushUrl) {
+            lsPushUrl.addEventListener('click', async () => {
+                const agentId = Number(document.getElementById('ls-agent').value || 0);
+                lsPushUrl.disabled = true;
+                lsPushUrl.textContent = 'Mengirim ke GSheet...';
+                try {
+                    const r = await api('api/leads_sync.php', { method: 'POST', body: JSON.stringify({ action: 'push_url', agent_id: agentId }) });
+                    toast(r.message || 'Push ke Google Sheet selesai!', 'success');
+                } catch (err) {
+                    toast(err.message, 'error');
+                } finally {
+                    lsPushUrl.disabled = false;
+                    lsPushUrl.textContent = 'Push Sistem → GSheet';
+                }
+            });
+        }
+        const lsFixTypo = document.getElementById('ls-fix-typo-btn');
+        if (lsFixTypo) {
+            lsFixTypo.addEventListener('click', async () => {
+                const ok = await askConfirm('Rapikan Typo Tahun', 'Perbaiki tanggal typo hasil audit (0206-07-28, 1026-10-28, 2027-07-27, 0202-*) menjadi tahun 2026 di database?', 'Rapikan Sekarang');
+                if (!ok) return;
+                lsFixTypo.disabled = true;
+                try {
+                    const r = await api('api/leads_sync.php', { method: 'POST', body: JSON.stringify({ action: 'fix_typo_dates' }) });
+                    toast(r.message || 'Typo tanggal berhasil dirapikan.', 'success');
+                    renderCurrentPage();
+                } catch (err) {
+                    toast(err.message, 'error');
+                } finally {
+                    lsFixTypo.disabled = false;
+                }
             });
         }
         const lsSyncUrl = document.getElementById('ls-sync-url-btn');
