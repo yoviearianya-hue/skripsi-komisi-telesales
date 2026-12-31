@@ -845,7 +845,10 @@
                         <button type="button" id="chip-tms-belum" class="px-3 py-1 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 transition">Belum TMS: ${lSum.belum_tms}</button>
                         <span class="text-[11px] font-normal text-slate-500 ml-1">(Klik badge di kolom <b>Input TMS</b> untuk kroscek / koreksi)</span>
                     </div>
-                    <a href="api/leads.php?export=csv&${qs.toString()}" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Export CSV (Tanpa Paket)</a>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" id="open-lead-sync-btn" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Sync GSheet / Import Excel</button>
+                        <a href="api/leads.php?export=csv&${qs.toString()}" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Export CSV (Tanpa Paket)</a>
+                    </div>
                 </div>
                 <div class="overflow-x-auto">
                     <table class="w-full text-xs text-left">
@@ -986,6 +989,7 @@
             state.filters.tmsStatus = state.filters.tmsStatus === 'Belum Input' ? '' : 'Belum Input';
             renderCurrentPage();
         });
+        document.getElementById('open-lead-sync-btn').addEventListener('click', () => openLeadSyncModal());
         bindFilterBar(() => renderCurrentPage());
 
         document.querySelectorAll('.lead-tms-btn').forEach((b) => {
@@ -2164,6 +2168,8 @@
         document.getElementById('um-initials').value = isEdit ? row.initials : '';
         document.getElementById('um-leader').value = isEdit ? (row.leader_scope || '') : 'Yovi Arian';
         document.getElementById('um-agent-key').value = isEdit ? (row.agent_key || '') : '';
+        const gsIn = document.getElementById('um-gsheet-url');
+        if (gsIn) gsIn.value = isEdit ? (row.gsheet_url || '') : '';
         document.getElementById('um-target-level').value = (isEdit && row.target_level === 'ASSOCIATE') ? 'ASSOCIATE' : 'SENIOR';
         document.getElementById('um-target-reg').value = (isEdit && row.target_reguler !== null) ? row.target_reguler : 50;
         document.getElementById('um-target-yr').value = (isEdit && row.target_yearly !== null) ? row.target_yearly : 5;
@@ -2208,9 +2214,9 @@
         const s = d.summary || {};
 
         root.innerHTML = `
-            <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
                 <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                    <div class="text-[11px] font-bold text-slate-500 uppercase">Total Akun</div>
+                    <div class="text-[11px] font-bold text-slate-500 uppercase">Total Akun Roster</div>
                     <div class="text-2xl font-extrabold text-slate-900 font-display mt-1">${s.total || 0}</div>
                     <div class="text-[11px] text-slate-500 mt-0.5">${s.active || 0} aktif &bull; ${s.inactive || 0} nonaktif</div>
                 </div>
@@ -2225,9 +2231,14 @@
                     <div class="text-[11px] text-sky-700 mt-0.5">Auto-absensi &amp; input lead data</div>
                 </div>
                 <div class="bg-white rounded-2xl border border-slate-200 p-4 shadow-sm">
-                    <div class="text-[11px] font-bold text-slate-500 uppercase">Wajib Ganti Password</div>
-                    <div class="text-2xl font-extrabold text-rose-600 font-display mt-1">${s.must_change || 0}</div>
+                    <div class="text-[11px] font-bold text-slate-500 uppercase">Wajib Ganti PW</div>
+                    <div class="text-2xl font-extrabold text-amber-600 font-display mt-1">${s.must_change || 0}</div>
                     <div class="text-[11px] text-slate-500 mt-0.5">Saat login berikutnya</div>
+                </div>
+                <div class="bg-rose-50 rounded-2xl border border-rose-200 p-4 shadow-sm">
+                    <div class="text-[11px] font-bold text-rose-800 uppercase">Arsip / Resign</div>
+                    <div class="text-2xl font-extrabold text-rose-900 font-display mt-1">${s.archived || 0}</div>
+                    <div class="text-[11px] text-rose-700 mt-0.5">Data historis tersimpan</div>
                 </div>
             </div>
 
@@ -2244,9 +2255,10 @@
                     <div>
                         <label for="uf-status" class="block text-[11px] font-bold text-slate-500 uppercase mb-1">Status</label>
                         <select id="uf-status" class="h-[40px] px-3 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
-                            <option value="" ${uf.status === '' ? 'selected' : ''}>Semua Status</option>
-                            <option value="active" ${uf.status === 'active' ? 'selected' : ''}>Aktif</option>
-                            <option value="inactive" ${uf.status === 'inactive' ? 'selected' : ''}>Nonaktif</option>
+                            <option value="" ${uf.status === '' ? 'selected' : ''}>Roster (Aktif &amp; Nonaktif)</option>
+                            <option value="active" ${uf.status === 'active' ? 'selected' : ''}>Aktif Saja</option>
+                            <option value="inactive" ${uf.status === 'inactive' ? 'selected' : ''}>Nonaktif Sementara</option>
+                            <option value="archived" ${uf.status === 'archived' ? 'selected' : ''}>Arsip / Resign (${s.archived || 0})</option>
                         </select>
                     </div>
                     <div>
@@ -2290,7 +2302,10 @@
                                             </div>
                                         </div>
                                     </td>
-                                    <td class="px-4 py-3 font-mono font-bold text-slate-800">${esc(r.username)}</td>
+                                    <td class="px-4 py-3 font-mono font-bold text-slate-800">
+                                        <div>${esc(r.username)}</div>
+                                        ${r.gsheet_url ? `<a href="${esc(r.gsheet_url)}" target="_blank" rel="noopener" class="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 text-[9px] font-sans font-bold">GSheet &nearr;</a>` : ''}
+                                    </td>
                                     <td class="px-4 py-3">
                                         <span class="px-2.5 py-1 rounded-full text-[10px] font-extrabold uppercase ${r.role === 'admin' ? 'bg-amber-100 text-amber-800 border border-amber-200' : 'bg-sky-100 text-sky-800 border border-sky-200'}">${r.role === 'admin' ? 'ADMIN' : 'STAFF'}</span>
                                     </td>
@@ -2305,18 +2320,27 @@
                                     </td>
                                     <td class="px-4 py-3">
                                         <div class="flex flex-col items-start gap-1">
-                                            <span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${Number(r.is_active) === 1 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">${Number(r.is_active) === 1 ? 'Aktif' : 'Nonaktif'}</span>
-                                            ${Number(r.must_change_password) === 1 ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Wajib Ganti PW</span>' : ''}
+                                            ${Number(r.is_archived) === 1
+                                                ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800">Arsip / Resign</span>
+                                                   <span class="text-[10px] text-slate-500">${esc(r.resign_reason || '-')}</span>
+                                                   ${r.archived_at ? `<span class="text-[9px] font-mono text-slate-400">${esc(r.archived_at.slice(0, 10))}</span>` : ''}`
+                                                : `<span class="px-2 py-0.5 rounded-full text-[10px] font-bold ${Number(r.is_active) === 1 ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">${Number(r.is_active) === 1 ? 'Aktif' : 'Nonaktif'}</span>
+                                                   ${Number(r.must_change_password) === 1 ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">Wajib Ganti PW</span>' : ''}`}
                                         </div>
                                     </td>
                                     <td class="px-4 py-3 text-right whitespace-nowrap space-x-1">
-                                        <button type="button" class="usr-edit-btn px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-800 font-semibold" data-id="${r.id}">Edit</button>
-                                        <button type="button" class="usr-pw-btn px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-bold" data-id="${r.id}">Reset PW</button>
-                                        ${!isSelf ? `
-                                            <button type="button" class="usr-toggle-btn px-2.5 py-1.5 rounded-lg ${Number(r.is_active) === 1 ? 'bg-rose-50 hover:bg-rose-100 text-rose-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} font-semibold" data-id="${r.id}" data-active="${r.is_active}">
-                                                ${Number(r.is_active) === 1 ? 'Nonaktifkan' : 'Aktifkan'}
-                                            </button>
-                                        ` : ''}
+                                        ${Number(r.is_archived) === 1 ? `
+                                            <button type="button" class="usr-restore-btn px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-bold" data-id="${r.id}">Pulihkan</button>
+                                        ` : `
+                                            <button type="button" class="usr-edit-btn px-2.5 py-1.5 rounded-lg bg-slate-100 hover:bg-sky-100 text-slate-800 font-semibold" data-id="${r.id}">Edit</button>
+                                            <button type="button" class="usr-pw-btn px-2.5 py-1.5 rounded-lg bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 font-bold" data-id="${r.id}">Reset PW</button>
+                                            ${!isSelf ? `
+                                                <button type="button" class="usr-toggle-btn px-2.5 py-1.5 rounded-lg ${Number(r.is_active) === 1 ? 'bg-slate-100 hover:bg-slate-200 text-slate-700' : 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700'} font-semibold" data-id="${r.id}" data-active="${r.is_active}">
+                                                    ${Number(r.is_active) === 1 ? 'Nonaktifkan' : 'Aktifkan'}
+                                                </button>
+                                                <button type="button" class="usr-del-btn px-2.5 py-1.5 rounded-lg bg-rose-600 hover:bg-rose-700 text-white font-bold" data-id="${r.id}">Hapus</button>
+                                            ` : ''}
+                                        `}
                                     </td>
                                 </tr>`;
                             }).join('') : `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400 font-semibold">Tidak ada akun sesuai filter.</td></tr>`}
@@ -2363,17 +2387,64 @@
                 );
                 if (!ok) return;
                 try {
-                    if (willEnable) {
-                        await api('api/users.php', { method: 'PUT', body: JSON.stringify({ action: 'update', id: row.id, is_active: 1 }) });
-                        toast(`Akun '${row.username}' diaktifkan.`, 'success');
-                    } else {
-                        await api('api/users.php', { method: 'DELETE', body: JSON.stringify({ id: row.id }) });
-                        toast(`Akun '${row.username}' dinonaktifkan.`, 'info');
-                    }
+                    await api('api/users.php', { method: 'PUT', body: JSON.stringify({ action: 'update', id: row.id, is_active: willEnable ? 1 : 0 }) });
+                    toast(willEnable ? `Akun '${row.username}' diaktifkan.` : `Akun '${row.username}' dinonaktifkan sementara.`, willEnable ? 'success' : 'info');
                     renderCurrentPage();
                 } catch (err) { toast(err.message, 'error'); }
             });
         });
+        document.querySelectorAll('.usr-del-btn').forEach((b) => {
+            b.addEventListener('click', () => {
+                const row = state.usersCache.find((x) => Number(x.id) === Number(b.dataset.id));
+                if (!row) return;
+                document.getElementById('urs-id').value = String(row.id);
+                document.getElementById('urs-sub').textContent = `${row.full_name} (${row.username}) — Role: ${row.role.toUpperCase()}`;
+                document.getElementById('urs-reason').value = '';
+                document.getElementById('user-resign-modal').classList.remove('hidden');
+            });
+        });
+        document.querySelectorAll('.usr-restore-btn').forEach((b) => {
+            b.addEventListener('click', async () => {
+                const row = state.usersCache.find((x) => Number(x.id) === Number(b.dataset.id));
+                if (!row) return;
+                const ok = await askConfirm('Pulihkan Akun', `Pulihkan akun ${row.full_name} (${row.username}) kembali ke daftar aktif?`, 'Pulihkan');
+                if (!ok) return;
+                try {
+                    await api('api/users.php', { method: 'PUT', body: JSON.stringify({ action: 'restore', id: row.id }) });
+                    toast(`Akun '${row.username}' dipulihkan.`, 'success');
+                    renderCurrentPage();
+                } catch (err) { toast(err.message, 'error'); }
+            });
+        });
+    }
+
+    /* ==================== SYNC GSHEET & IMPORT EXCEL LEADS ==================== */
+    let leadSyncStaffCache = [];
+    let leadSyncDefaultUrl = '';
+    let leadImportRowsCache = [];
+
+    async function openLeadSyncModal() {
+        leadImportRowsCache = [];
+        const prevBox = document.getElementById('ls-file-preview');
+        const fileIn = document.getElementById('ls-file');
+        if (prevBox) prevBox.classList.add('hidden');
+        if (fileIn) fileIn.value = '';
+        try {
+            const res = await api('api/leads_sync.php');
+            leadSyncStaffCache = res.data.staff || [];
+            leadSyncDefaultUrl = res.data.default_gsheet_ref || '';
+            const agSel = document.getElementById('ls-agent');
+            agSel.innerHTML = leadSyncStaffCache.map((s) => `<option value="${s.id}">${esc(s.full_name)} (${esc(s.username)})</option>`).join('');
+            const syncUrlField = () => {
+                const found = leadSyncStaffCache.find((x) => String(x.id) === String(agSel.value));
+                document.getElementById('ls-url').value = (found && found.gsheet_url) ? found.gsheet_url : '';
+            };
+            agSel.onchange = syncUrlField;
+            syncUrlField();
+            document.getElementById('lead-sync-modal').classList.remove('hidden');
+        } catch (err) {
+            toast(err.message, 'error');
+        }
     }
 
     /* ==================== GLOBAL EVENT BINDINGS ==================== */
@@ -2673,6 +2744,7 @@
                     agent_key: document.getElementById('um-agent-key').value.trim().toUpperCase(),
                     is_active: document.getElementById('um-active').checked ? 1 : 0,
                     must_change_password: document.getElementById('um-must-change').checked ? 1 : 0,
+                    gsheet_url: document.getElementById('um-gsheet-url') ? document.getElementById('um-gsheet-url').value.trim() : '',
                     period_month: state.filters.month,
                 };
                 if (role === 'staff') {
@@ -2730,6 +2802,121 @@
                     renderCurrentPage();
                 } catch (err) {
                     toast(err.message, 'error');
+                }
+            });
+        }
+
+        const ursForm = document.getElementById('user-resign-form');
+        if (ursForm) {
+            ursForm.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const id = Number(document.getElementById('urs-id').value || 0);
+                const reason = document.getElementById('urs-reason').value.trim() || 'Resign';
+                try {
+                    const r = await api('api/users.php', {
+                        method: 'DELETE',
+                        body: JSON.stringify({ id, mode: 'archive', reason }),
+                    });
+                    window.__closeModal('user-resign-modal');
+                    toast(r.message || 'Akun dipindahkan ke Arsip / Resign.', 'info');
+                    renderCurrentPage();
+                } catch (err) {
+                    toast(err.message, 'error');
+                }
+            });
+        }
+
+        // Bindings Modal Sync GSheet / Import Excel Lead Data (Menu 3)
+        const lsUseDef = document.getElementById('ls-use-default-btn');
+        if (lsUseDef) {
+            lsUseDef.addEventListener('click', () => {
+                document.getElementById('ls-url').value = leadSyncDefaultUrl || 'https://docs.google.com/spreadsheets/d/1-j9gP-S0OozbFO7LgRgcyb_GEuj670MKWvYgyX3XmIM/edit?gid=1865401427#gid=1865401427';
+            });
+        }
+        const lsSaveUrl = document.getElementById('ls-save-url-btn');
+        if (lsSaveUrl) {
+            lsSaveUrl.addEventListener('click', async () => {
+                const agentId = Number(document.getElementById('ls-agent').value || 0);
+                const gsheetUrl = document.getElementById('ls-url').value.trim();
+                try {
+                    const r = await api('api/leads_sync.php', { method: 'POST', body: JSON.stringify({ action: 'save_url', agent_id: agentId, gsheet_url: gsheetUrl }) });
+                    const stRow = leadSyncStaffCache.find((x) => Number(x.id) === agentId);
+                    if (stRow) stRow.gsheet_url = gsheetUrl;
+                    toast(r.message || 'Link GSheet disimpan.', 'success');
+                } catch (err) { toast(err.message, 'error'); }
+            });
+        }
+        const lsSyncUrl = document.getElementById('ls-sync-url-btn');
+        if (lsSyncUrl) {
+            lsSyncUrl.addEventListener('click', async () => {
+                const agentId = Number(document.getElementById('ls-agent').value || 0);
+                const gsheetUrl = document.getElementById('ls-url').value.trim();
+                lsSyncUrl.disabled = true;
+                lsSyncUrl.textContent = 'Menarik data...';
+                try {
+                    const r = await api('api/leads_sync.php', { method: 'POST', body: JSON.stringify({ action: 'sync_url', agent_id: agentId, gsheet_url: gsheetUrl }) });
+                    toast(r.message || 'Sync GSheet selesai!', 'success');
+                    window.__closeModal('lead-sync-modal');
+                    renderCurrentPage();
+                } catch (err) {
+                    toast(err.message, 'error');
+                } finally {
+                    lsSyncUrl.disabled = false;
+                    lsSyncUrl.textContent = 'Tarik & Sync dari GSheet';
+                }
+            });
+        }
+        const lsFile = document.getElementById('ls-file');
+        if (lsFile) {
+            lsFile.addEventListener('change', async (e) => {
+                const f = e.target.files && e.target.files[0];
+                if (!f) return;
+                if (typeof XLSX === 'undefined') {
+                    toast('Library SheetJS belum termuat.', 'error');
+                    return;
+                }
+                try {
+                    const buf = await f.arrayBuffer();
+                    const wb = XLSX.read(buf, { type: 'array' });
+                    const ws = wb.Sheets[wb.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(ws, { defval: '', raw: false });
+                    leadImportRowsCache = rows.filter((r) => Object.values(r).some((v) => String(v || '').trim() !== ''));
+                    document.getElementById('ls-file-summary').textContent = `File "${f.name}" — ${leadImportRowsCache.length} baris siap di-import dari sheet "${wb.SheetNames[0]}".`;
+                    document.getElementById('ls-import-progress').textContent = '';
+                    document.getElementById('ls-file-preview').classList.remove('hidden');
+                } catch (err) {
+                    toast('Gagal membaca file Excel/CSV: ' + err.message, 'error');
+                }
+            });
+        }
+        const lsImportGo = document.getElementById('ls-import-go-btn');
+        if (lsImportGo) {
+            lsImportGo.addEventListener('click', async () => {
+                if (!leadImportRowsCache.length) return;
+                const agentId = Number(document.getElementById('ls-agent').value || 0);
+                const prog = document.getElementById('ls-import-progress');
+                const chunkSize = 200;
+                let totAdd = 0, totUpd = 0, totSkip = 0;
+                lsImportGo.disabled = true;
+                try {
+                    for (let i = 0; i < leadImportRowsCache.length; i += chunkSize) {
+                        const chunk = leadImportRowsCache.slice(i, i + chunkSize);
+                        prog.textContent = `Mengirim ${Math.min(i + chunkSize, leadImportRowsCache.length)} / ${leadImportRowsCache.length}...`;
+                        const r = await api('api/leads_sync.php', {
+                            method: 'POST',
+                            body: JSON.stringify({ action: 'import_chunk', agent_id: agentId, rows: chunk }),
+                        });
+                        totAdd += r.data.added || 0;
+                        totUpd += r.data.updated || 0;
+                        totSkip += r.data.skipped || 0;
+                    }
+                    toast(`Import selesai! +${totAdd} baru, ${totUpd} update, ${totSkip} dilewati.`, 'success');
+                    window.__closeModal('lead-sync-modal');
+                    renderCurrentPage();
+                } catch (err) {
+                    toast(err.message, 'error');
+                } finally {
+                    lsImportGo.disabled = false;
                 }
             });
         }

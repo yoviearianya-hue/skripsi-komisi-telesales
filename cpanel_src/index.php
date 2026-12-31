@@ -524,6 +524,10 @@ $bootState = [
                         <input id="um-target-yr" type="number" min="0" value="5" class="w-full h-[42px] px-2.5 rounded-xl border border-slate-300 text-xs bg-white">
                     </div>
                 </div>
+                <div class="md:col-span-4">
+                    <label for="um-gsheet-url" class="block text-xs font-semibold text-slate-700 mb-1">Link Google Sheet Staff (Opsional — untuk Sync Input Lead Data)</label>
+                    <input id="um-gsheet-url" type="url" placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=..." class="w-full h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono bg-white">
+                </div>
             </div>
             <div id="um-password-box" class="bg-sky-50/70 border border-sky-200 rounded-xl p-3 space-y-2">
                 <div class="flex items-center justify-between gap-2">
@@ -599,6 +603,86 @@ $bootState = [
         <div class="mt-4 flex justify-end gap-2">
             <button type="button" onclick="window.__closeModal('user-cred-modal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">Tutup</button>
             <button id="ucred-copy-btn" type="button" class="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-bold">Salin Kredensial</button>
+        </div>
+    </div>
+</div>
+
+<!-- MODAL HAPUS / ARSIP STAFF RESIGN (Data Historis Tetap Tersimpan Aman) -->
+<div id="user-resign-modal" class="hidden fixed inset-0 z-[75] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-md w-full p-6">
+        <div class="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+            <div>
+                <span class="inline-block px-2.5 py-0.5 rounded-full bg-rose-100 text-rose-800 text-[10px] font-extrabold uppercase">Hapus Staff Resign (Arsip Aman)</span>
+                <h3 class="text-lg font-bold text-slate-900 font-display mt-1">Hapus Akun dari Daftar Aktif?</h3>
+                <p id="urs-sub" class="text-xs text-slate-500 mt-0.5"></p>
+            </div>
+            <button type="button" onclick="window.__closeModal('user-resign-modal')" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
+        </div>
+        <form id="user-resign-form" class="mt-4 space-y-3">
+            <input type="hidden" id="urs-id">
+            <div class="rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 font-medium">
+                <strong>Data historis tetap 100% aman:</strong> Akun dihapus dari daftar aktif &amp; akses login diblokir, namun seluruh data <strong>Lead, Absensi, Target &amp; SA</strong> tetap tersimpan di database dan bisa dipulihkan kapan saja dari filter <strong>Arsip / Resign</strong>.
+            </div>
+            <div>
+                <label for="urs-reason" class="block text-xs font-semibold text-slate-700 mb-1">Alasan / Tanggal Resign (Opsional)</label>
+                <input id="urs-reason" type="text" placeholder="contoh: Resign per 31 Des 2026" class="w-full h-[42px] px-3 rounded-xl border border-slate-300 text-sm">
+            </div>
+            <div class="pt-2 flex justify-end gap-2 border-t border-slate-200">
+                <button type="button" onclick="window.__closeModal('user-resign-modal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">Batal</button>
+                <button type="submit" class="px-5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-bold">Hapus (Simpan Historis)</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- MODAL SYNC GOOGLE SHEET / IMPORT EXCEL PER STAFF (Menu 3 Input Lead Data) -->
+<div id="lead-sync-modal" class="hidden fixed inset-0 z-[72] bg-slate-950/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-2xl border border-slate-200 max-w-2xl w-full p-6 max-h-[92vh] overflow-y-auto">
+        <div class="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+            <div>
+                <h3 class="text-lg font-bold text-slate-900 font-display">Sync Google Sheet / Import Excel Lead Data</h3>
+                <p class="text-xs text-slate-500 mt-0.5">Kolom otomatis: <code>NO | TANGGAL | NAMA | NO HP | ALAMAT | TIKOR | REMARKS | NOTES | INPUT TMS</code>. Aman dari duplikasi (upsert berdasarkan <b>Agent + Tanggal + No. HP</b>).</p>
+            </div>
+            <button type="button" onclick="window.__closeModal('lead-sync-modal')" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
+        </div>
+
+        <div class="mt-4 space-y-4">
+            <div>
+                <label for="ls-agent" class="block text-xs font-bold text-slate-700 mb-1">Pilih Staff / Agent Tujuan *</label>
+                <select id="ls-agent" class="w-full h-[42px] px-3 rounded-xl border border-slate-300 text-sm bg-white font-semibold"></select>
+            </div>
+
+            <!-- Opsi A: Tarik langsung dari Link Google Sheet -->
+            <div class="rounded-2xl bg-sky-50/70 border border-sky-200 p-4 space-y-2.5">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div class="text-xs font-extrabold text-sky-900">Opsi 1 &mdash; Tarik Langsung dari Link Google Sheet</div>
+                    <button id="ls-use-default-btn" type="button" class="px-2.5 py-1 rounded-lg bg-white border border-sky-300 text-sky-800 text-[11px] font-bold hover:bg-sky-100">Pakai Link Default</button>
+                </div>
+                <input id="ls-url" type="url" placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=..." class="w-full h-[42px] px-3 rounded-xl border border-sky-300 text-xs font-mono bg-white">
+                <p class="text-[11px] text-sky-800">Pastikan akses di Google Sheet: <b>Bagikan &rarr; Akses Umum &rarr; Siapa saja yang memiliki link: Pelihat</b>. Setiap staff bisa memiliki tab <code>gid=...</code> berbeda.</p>
+                <div class="flex flex-wrap gap-2">
+                    <button id="ls-save-url-btn" type="button" class="px-4 py-2 rounded-xl bg-white border border-sky-300 hover:bg-sky-100 text-sky-900 text-xs font-bold">Simpan Link ke Staff</button>
+                    <button id="ls-sync-url-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold">Tarik &amp; Sync dari GSheet</button>
+                </div>
+            </div>
+
+            <!-- Opsi B: Upload Excel / CSV via SheetJS -->
+            <div class="rounded-2xl bg-emerald-50/70 border border-emerald-200 p-4 space-y-2.5">
+                <div class="text-xs font-extrabold text-emerald-900">Opsi 2 &mdash; Upload File Excel / CSV (.xlsx / .xls / .csv)</div>
+                <p class="text-[11px] text-emerald-800">Cocok bila Google Sheet masih <b>Private</b>. File diproses di browser lalu dikirim per <b>200 baris</b> (hemat RAM ArenHost Student).</p>
+                <input id="ls-file" type="file" accept=".xlsx,.xls,.csv" class="block w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:bg-emerald-600 file:text-white file:font-bold">
+                <div id="ls-file-preview" class="hidden rounded-xl bg-white border border-emerald-200 p-3 text-xs space-y-2">
+                    <div id="ls-file-summary" class="font-bold text-slate-800"></div>
+                    <div class="flex items-center gap-2">
+                        <button id="ls-import-go-btn" type="button" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold">Import Sekarang (Chunk 200)</button>
+                        <span id="ls-import-progress" class="text-slate-600 font-semibold"></span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex justify-end pt-2 border-t border-slate-200">
+                <button type="button" onclick="window.__closeModal('lead-sync-modal')" class="px-4 py-2 rounded-xl border border-slate-300 text-slate-700 text-sm font-semibold">Tutup</button>
+            </div>
         </div>
     </div>
 </div>
