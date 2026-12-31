@@ -239,5 +239,5 @@ function extract_and_validate_coords(string $raw): ?string
 
 function generate_lead_code(): string
 {
-    return 'QSC-' . (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('ymdHis') . '-' . strtoupper(bin2hex(random_bytes(2)));
+    return 'QSC-' . (new DateTimeImmutable('now', new DateTimeZone('Asia/Jakarta')))->format('ymdHis') . '-' . strtoupper(bin2hex(random_bytes(4)));
 }

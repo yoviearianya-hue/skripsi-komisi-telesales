@@ -2441,6 +2441,15 @@
             };
             agSel.onchange = syncUrlField;
             syncUrlField();
+            const syncAllBtn = document.getElementById('ls-sync-all-btn');
+            const syncAllBox = document.getElementById('ls-sync-all-progress');
+            if (syncAllBox) { syncAllBox.classList.add('hidden'); syncAllBox.innerHTML = ''; }
+            if (syncAllBtn) {
+                const linkedCount = leadSyncStaffCache.filter((s) => s.gsheet_url).length;
+                const isAdmin = state.user && state.user.role === 'admin';
+                syncAllBtn.classList.toggle('hidden', !isAdmin || linkedCount === 0);
+                syncAllBtn.textContent = `Sync Semua Staff Aktif (${linkedCount})`;
+            }
             document.getElementById('lead-sync-modal').classList.remove('hidden');
         } catch (err) {
             toast(err.message, 'error');
@@ -2844,6 +2853,60 @@
                     if (stRow) stRow.gsheet_url = gsheetUrl;
                     toast(r.message || 'Link GSheet disimpan.', 'success');
                 } catch (err) { toast(err.message, 'error'); }
+            });
+        }
+        const lsSyncAll = document.getElementById('ls-sync-all-btn');
+        if (lsSyncAll) {
+            lsSyncAll.addEventListener('click', async () => {
+                const targets = leadSyncStaffCache.filter((s) => s.gsheet_url);
+                if (!targets.length) {
+                    toast('Belum ada staff aktif yang memiliki link Google Sheet.', 'error');
+                    return;
+                }
+                const box = document.getElementById('ls-sync-all-progress');
+                const btnSingle = document.getElementById('ls-sync-url-btn');
+                lsSyncAll.disabled = true;
+                if (btnSingle) btnSingle.disabled = true;
+                box.classList.remove('hidden');
+                box.innerHTML = `<div class="font-bold text-sky-900">Memulai sync berurutan untuk ${targets.length} staff aktif...</div>`;
+                let totAdd = 0, totUpd = 0, totUnch = 0, totSkip = 0, totErr = 0;
+                for (let i = 0; i < targets.length; i++) {
+                    const st = targets[i];
+                    lsSyncAll.textContent = `Sync ${i + 1}/${targets.length}...`;
+                    const line = document.createElement('div');
+                    line.className = 'text-slate-600';
+                    line.textContent = `[${i + 1}/${targets.length}] ${st.full_name}: menarik data...`;
+                    box.appendChild(line);
+                    box.scrollTop = box.scrollHeight;
+                    try {
+                        const r = await api('api/leads_sync.php', {
+                            method: 'POST',
+                            body: JSON.stringify({ action: 'sync_url', agent_id: Number(st.id), gsheet_url: st.gsheet_url }),
+                        });
+                        const d = r.data || {};
+                        totAdd += Number(d.added || 0);
+                        totUpd += Number(d.updated || 0);
+                        totUnch += Number(d.unchanged || 0);
+                        totSkip += Number(d.skipped || 0);
+                        line.className = 'text-emerald-700';
+                        line.textContent = `[${i + 1}/${targets.length}] ${st.full_name}: +${d.added || 0} baru, ${d.updated || 0} update, ${d.unchanged || 0} tetap, ${d.skipped || 0} dilewati`;
+                    } catch (err) {
+                        totErr++;
+                        line.className = 'text-rose-700';
+                        line.textContent = `[${i + 1}/${targets.length}] ${st.full_name}: GAGAL (${err.message})`;
+                    }
+                    box.scrollTop = box.scrollHeight;
+                }
+                const sumLine = document.createElement('div');
+                sumLine.className = 'pt-1.5 mt-1 border-t border-slate-200 font-extrabold ' + (totErr ? 'text-amber-800' : 'text-emerald-800');
+                sumLine.textContent = `SELESAI: +${totAdd} baru, ${totUpd} update, ${totUnch} tetap, ${totSkip} dilewati` + (totErr ? `, ${totErr} gagal` : '');
+                box.appendChild(sumLine);
+                box.scrollTop = box.scrollHeight;
+                toast(`Sync semua staff selesai: +${totAdd} baru, ${totUpd} update, ${totUnch} tetap.`, totErr ? 'info' : 'success');
+                lsSyncAll.disabled = false;
+                lsSyncAll.textContent = `Sync Semua Staff Aktif (${targets.length})`;
+                if (btnSingle) btnSingle.disabled = false;
+                renderCurrentPage();
             });
         }
         const lsSyncUrl = document.getElementById('ls-sync-url-btn');

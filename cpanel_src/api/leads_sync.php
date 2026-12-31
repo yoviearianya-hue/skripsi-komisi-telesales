@@ -69,6 +69,12 @@ function parse_gsheet_export_url(string $rawUrl): ?string
     return "https://docs.google.com/spreadsheets/d/{$sheetId}/export?format=csv&gid={$gid}";
 }
 
+function sync_cut_utf8(string $s, int $max): string
+{
+    if ($max <= 0 || $s === '') return '';
+    return function_exists('mb_substr') ? mb_substr($s, 0, $max, 'UTF-8') : substr($s, 0, $max);
+}
+
 function sync_norm_date($raw): string
 {
     $s = trim((string)($raw ?? ''));
@@ -78,10 +84,22 @@ function sync_norm_date($raw): string
         return gmdate('Y-m-d', $ts);
     }
     if (preg_match('/^(\d{4})[-\/](\d{1,2})[-\/](\d{1,2})/', $s, $m)) {
-        return sprintf('%04d-%02d-%02d', (int)$m[1], (int)$m[2], (int)$m[3]);
+        $yr = (int)$m[1]; $mo = (int)$m[2]; $dy = (int)$m[3];
+        if ($yr >= 1000 && $yr <= 9999 && checkdate($mo, $dy, $yr)) {
+            return sprintf('%04d-%02d-%02d', $yr, $mo, $dy);
+        }
+        return today_wib();
     }
     if (preg_match('/^(\d{1,2})[-\/](\d{1,2})[-\/](\d{4})/', $s, $m)) {
-        return sprintf('%04d-%02d-%02d', (int)$m[3], (int)$m[2], (int)$m[1]);
+        $dy = (int)$m[1]; $mo = (int)$m[2]; $yr = (int)$m[3];
+        if ($yr >= 1000 && $yr <= 9999 && checkdate($mo, $dy, $yr)) {
+            return sprintf('%04d-%02d-%02d', $yr, $mo, $dy);
+        }
+        // Fallback jika format sheet ternyata MM/DD/YYYY
+        if ($yr >= 1000 && $yr <= 9999 && checkdate($dy, $mo, $yr)) {
+            return sprintf('%04d-%02d-%02d', $yr, $dy, $mo);
+        }
+        return today_wib();
     }
     $dt = strtotime($s);
     return $dt ? date('Y-m-d', $dt) : today_wib();
@@ -137,15 +155,59 @@ function sync_pick_field(array $row, array $candidates): string
     return '';
 }
 
-function sync_upsert_lead_rows(PDO $pdo, array $rows, int $agentId, ?int $actorId, bool $hasTms): array
+function sync_upsert_lead_rows(PDO $pdo, array $rows, int $agentId, ?int $actorId, bool $hasTms, string $filterMonth = ''): array
 {
     $added = 0;
     $updated = 0;
+    $unchanged = 0;
     $skipped = 0;
     $errors = [];
     $now = now_wib();
+    $timePart = substr($now, 11);
+    $datePrefix = preg_match('/^\d{4}-\d{2}$/', $filterMonth) ? $filterMonth : '';
 
-    $findSt = $pdo->prepare('SELECT id, tms_status, tms_updated_at, tms_updated_by FROM qiscus_leads WHERE agent_id = :aid AND lead_date = :ld AND phone_normalized = :ph LIMIT 1');
+    // Preload seluruh lead existing milik agent ini ke memory (hemat ribuan round-trip SELECT di paket Student)
+    $selCols = $hasTms
+        ? 'id, lead_date, phone_normalized, customer_name, alamat_lengkap, coords, remarks, sub_reason, notes, tms_status, tms_updated_at, tms_updated_by'
+        : 'id, lead_date, phone_normalized, customer_name, alamat_lengkap, coords, remarks, sub_reason, notes';
+    $selSql = $datePrefix !== ''
+        ? "SELECT {$selCols} FROM qiscus_leads WHERE agent_id = :aid AND lead_date LIKE :dp"
+        : "SELECT {$selCols} FROM qiscus_leads WHERE agent_id = :aid";
+    $selSt = $pdo->prepare($selSql);
+    $selParams = [':aid' => $agentId];
+    if ($datePrefix !== '') {
+        $selParams[':dp'] = $datePrefix . '-%';
+    }
+    $selSt->execute($selParams);
+
+    $existingMap = [];
+    while ($er = $selSt->fetch()) {
+        $k = ((string)$er['lead_date']) . '|' . ((string)$er['phone_normalized']);
+        $existingMap[$k] = $er;
+    }
+
+    $pendingInserts = []; // key => payload array (dedup baris kembar dalam 1 file/sheet)
+    $usedCodes = [];
+
+    $nextUniqueCode = static function () use (&$usedCodes): string {
+        do {
+            $code = generate_lead_code();
+        } while (isset($usedCodes[$code]));
+        $usedCodes[$code] = true;
+        return $code;
+    };
+
+    $updSql = $hasTms
+        ? 'UPDATE qiscus_leads
+           SET customer_name = :cn, alamat_lengkap = :alm, coords = :crd, remarks = :rem,
+               sub_reason = :sub, notes = :nt, tms_status = :tms, tms_updated_at = :tuat,
+               tms_updated_by = :tuby, updated_at = :uat
+           WHERE id = :id'
+        : 'UPDATE qiscus_leads
+           SET customer_name = :cn, alamat_lengkap = :alm, coords = :crd, remarks = :rem,
+               sub_reason = :sub, notes = :nt, updated_at = :uat
+           WHERE id = :id';
+    $updSt = $pdo->prepare($updSql);
 
     foreach ($rows as $idx => $raw) {
         if (!is_array($raw)) { $skipped++; continue; }
@@ -157,8 +219,14 @@ function sync_upsert_lead_rows(PDO $pdo, array $rows, int $agentId, ?int $actorI
             continue;
         }
         $leadDate = sync_norm_date(sync_pick_field($raw, ['tanggal', 'lead date', 'date', 'tgl']));
+        if ($datePrefix !== '' && !str_starts_with($leadDate, $datePrefix . '-')) {
+            $skipped++;
+            continue;
+        }
         $name = sync_pick_field($raw, ['nama', 'nama pelanggan', 'customer name', 'name']);
         if ($name === '') $name = 'Tanpa Nama';
+        $name = sync_cut_utf8($name, 120);
+
         $alamat = sync_pick_field($raw, ['alamat', 'alamat lengkap', 'address']);
         $tikorRaw = sync_pick_field($raw, ['tikor', 'titik koordinat', 'koordinat', 'coords', 'maps', 'shareloc']);
         $coords = null;
@@ -167,9 +235,10 @@ function sync_upsert_lead_rows(PDO $pdo, array $rows, int $agentId, ?int $actorI
             if ($parsed !== null) {
                 $coords = $parsed;
             } else {
-                // Simpan Plus Code / deskripsi koordinat tanpa menghilangkan data
-                $coords = substr($tikorRaw, 0, 64);
-                if (strlen($tikorRaw) > 64) {
+                // Simpan Plus Code / deskripsi koordinat tanpa memotong karakter UTF-8
+                $coords = sync_cut_utf8($tikorRaw, 64);
+                $tikorLen = function_exists('mb_strlen') ? mb_strlen($tikorRaw, 'UTF-8') : strlen($tikorRaw);
+                if ($tikorLen > 64) {
                     $alamat = trim($alamat . ' | Tikor: ' . $tikorRaw);
                 }
             }
@@ -179,84 +248,130 @@ function sync_upsert_lead_rows(PDO $pdo, array $rows, int $agentId, ?int $actorI
         $remRaw = sync_pick_field($raw, ['remarks', 'remark', 'status']);
         $subRaw = sync_pick_field($raw, ['sub reason', 'subreason', 'sub']);
         [$remarks, $subReason] = sync_norm_remarks($remRaw, $subRaw);
-        $notes = sync_pick_field($raw, ['notes', 'note', 'catatan', 'keterangan']);
+        $notesRaw = sync_pick_field($raw, ['notes', 'note', 'catatan', 'keterangan']);
+        $notesVal = $notesRaw !== '' ? $notesRaw : null;
         $tmsRaw = sync_pick_field($raw, ['input tms', 'tms status', 'tms', 'sudah tms']);
         $tmsStatus = sync_norm_tms($tmsRaw);
 
-        $findSt->execute([':aid' => $agentId, ':ld' => $leadDate, ':ph' => $phoneNorm]);
-        $ex = $findSt->fetch();
-        if ($ex) {
+        $key = $leadDate . '|' . $phoneNorm;
+        if (isset($existingMap[$key])) {
+            $ex = $existingMap[$key];
+            $same = (
+                (string)$ex['customer_name'] === $name &&
+                (string)$ex['alamat_lengkap'] === $alamat &&
+                ($ex['coords'] ?? null) === $coords &&
+                (string)$ex['remarks'] === $remarks &&
+                (string)$ex['sub_reason'] === $subReason &&
+                ($ex['notes'] ?? null) === $notesVal &&
+                (!$hasTms || (string)($ex['tms_status'] ?? 'Belum Input') === $tmsStatus)
+            );
+            if ($same) {
+                $unchanged++;
+                continue;
+            }
             if ($hasTms) {
                 $tmsChanged = ((string)($ex['tms_status'] ?? 'Belum Input') !== $tmsStatus);
-                $pdo->prepare(
-                    'UPDATE qiscus_leads
-                     SET customer_name = :cn, alamat_lengkap = :alm, coords = :crd, remarks = :rem,
-                         sub_reason = :sub, notes = :nt, tms_status = :tms, tms_updated_at = :tuat,
-                         tms_updated_by = :tuby, updated_at = :uat
-                     WHERE id = :id'
-                )->execute([
-                    ':cn' => substr($name, 0, 120),
-                    ':alm' => $alamat,
-                    ':crd' => $coords,
-                    ':rem' => $remarks,
-                    ':sub' => $subReason,
-                    ':nt' => $notes !== '' ? $notes : null,
-                    ':tms' => $tmsStatus,
-                    ':tuat' => $tmsChanged ? $now : ($ex['tms_updated_at'] ?? null),
-                    ':tuby' => $tmsChanged ? $actorId : ($ex['tms_updated_by'] ?? null),
-                    ':uat' => $now,
-                    ':id' => (int)$ex['id'],
+                $newTuat = $tmsChanged ? $now : ($ex['tms_updated_at'] ?? null);
+                $newTuby = $tmsChanged ? $actorId : ($ex['tms_updated_by'] ?? null);
+                $updSt->execute([
+                    ':cn' => $name, ':alm' => $alamat, ':crd' => $coords, ':rem' => $remarks,
+                    ':sub' => $subReason, ':nt' => $notesVal, ':tms' => $tmsStatus,
+                    ':tuat' => $newTuat, ':tuby' => $newTuby, ':uat' => $now, ':id' => (int)$ex['id'],
                 ]);
+                $existingMap[$key]['tms_status'] = $tmsStatus;
+                $existingMap[$key]['tms_updated_at'] = $newTuat;
+                $existingMap[$key]['tms_updated_by'] = $newTuby;
             } else {
-                $pdo->prepare(
-                    'UPDATE qiscus_leads
-                     SET customer_name = :cn, alamat_lengkap = :alm, coords = :crd, remarks = :rem,
-                         sub_reason = :sub, notes = :nt, updated_at = :uat
-                     WHERE id = :id'
-                )->execute([
-                    ':cn' => substr($name, 0, 120), ':alm' => $alamat, ':crd' => $coords,
-                    ':rem' => $remarks, ':sub' => $subReason, ':nt' => $notes !== '' ? $notes : null,
-                    ':uat' => $now, ':id' => (int)$ex['id'],
+                $updSt->execute([
+                    ':cn' => $name, ':alm' => $alamat, ':crd' => $coords, ':rem' => $remarks,
+                    ':sub' => $subReason, ':nt' => $notesVal, ':uat' => $now, ':id' => (int)$ex['id'],
                 ]);
             }
+            $existingMap[$key]['customer_name'] = $name;
+            $existingMap[$key]['alamat_lengkap'] = $alamat;
+            $existingMap[$key]['coords'] = $coords;
+            $existingMap[$key]['remarks'] = $remarks;
+            $existingMap[$key]['sub_reason'] = $subReason;
+            $existingMap[$key]['notes'] = $notesVal;
             $updated++;
         } else {
-            $code = generate_lead_code();
-            $createdWib = $leadDate . ' ' . substr($now, 11);
-            if ($hasTms) {
-                $isSudah = ($tmsStatus === 'Sudah Input');
-                $pdo->prepare(
-                    'INSERT INTO qiscus_leads
-                        (lead_code, created_at_wib, lead_date, agent_id, source, customer_name, phone_normalized,
-                         alamat_lengkap, coords, remarks, sub_reason, fu_datetime, notes, tms_status, tms_updated_at, tms_updated_by, updated_at)
-                     VALUES
-                        (:lc, :cat, :ld, :aid, :src, :cn, :ph, :alm, :crd, :rem, :sub, NULL, :nt, :tms, :tuat, :tuby, :uat)'
-                )->execute([
-                    ':lc' => $code, ':cat' => $createdWib, ':ld' => $leadDate, ':aid' => $agentId,
-                    ':src' => 'Qiscus', ':cn' => substr($name, 0, 120), ':ph' => $phoneNorm,
-                    ':alm' => $alamat, ':crd' => $coords, ':rem' => $remarks, ':sub' => $subReason,
-                    ':nt' => $notes !== '' ? $notes : null, ':tms' => $tmsStatus,
-                    ':tuat' => $isSudah ? $now : null, ':tuby' => $isSudah ? $actorId : null, ':uat' => $now,
-                ]);
+            // Baris baru (atau menimpa entri kembar dalam batch yang sama)
+            $isSudah = ($tmsStatus === 'Sudah Input');
+            if (isset($pendingInserts[$key])) {
+                $pendingInserts[$key]['customer_name'] = $name;
+                $pendingInserts[$key]['alamat_lengkap'] = $alamat;
+                $pendingInserts[$key]['coords'] = $coords;
+                $pendingInserts[$key]['remarks'] = $remarks;
+                $pendingInserts[$key]['sub_reason'] = $subReason;
+                $pendingInserts[$key]['notes'] = $notesVal;
+                $pendingInserts[$key]['tms_status'] = $tmsStatus;
+                $pendingInserts[$key]['tms_updated_at'] = $isSudah ? $now : null;
+                $pendingInserts[$key]['tms_updated_by'] = $isSudah ? $actorId : null;
+                $updated++;
             } else {
-                $pdo->prepare(
-                    'INSERT INTO qiscus_leads
-                        (lead_code, created_at_wib, lead_date, agent_id, source, customer_name, phone_normalized,
-                         alamat_lengkap, coords, remarks, sub_reason, fu_datetime, notes, updated_at)
-                     VALUES
-                        (:lc, :cat, :ld, :aid, :src, :cn, :ph, :alm, :crd, :rem, :sub, NULL, :nt, :uat)'
-                )->execute([
-                    ':lc' => $code, ':cat' => $createdWib, ':ld' => $leadDate, ':aid' => $agentId,
-                    ':src' => 'Qiscus', ':cn' => substr($name, 0, 120), ':ph' => $phoneNorm,
-                    ':alm' => $alamat, ':crd' => $coords, ':rem' => $remarks, ':sub' => $subReason,
-                    ':nt' => $notes !== '' ? $notes : null, ':uat' => $now,
-                ]);
+                $pendingInserts[$key] = [
+                    'lead_code'      => $nextUniqueCode(),
+                    'created_at_wib' => $leadDate . ' ' . $timePart,
+                    'lead_date'      => $leadDate,
+                    'agent_id'       => $agentId,
+                    'source'         => 'Qiscus',
+                    'customer_name'  => $name,
+                    'phone_norm'     => $phoneNorm,
+                    'alamat_lengkap' => $alamat,
+                    'coords'         => $coords,
+                    'remarks'        => $remarks,
+                    'sub_reason'     => $subReason,
+                    'notes'          => $notesVal,
+                    'tms_status'     => $tmsStatus,
+                    'tms_updated_at' => $isSudah ? $now : null,
+                    'tms_updated_by' => $isSudah ? $actorId : null,
+                    'updated_at'     => $now,
+                ];
+                $added++;
             }
-            $added++;
         }
     }
 
-    return ['added' => $added, 'updated' => $updated, 'skipped' => $skipped, 'errors' => $errors];
+    // Batch multi-row INSERT per 100 baris (3.000 baris -> 30 query saja!)
+    if (!empty($pendingInserts)) {
+        $chunks = array_chunk(array_values($pendingInserts), 100);
+        foreach ($chunks as $chunk) {
+            $placeholders = [];
+            $params = [];
+            foreach ($chunk as $item) {
+                if ($hasTms) {
+                    $placeholders[] = '(?,?,?,?,?,?,?,?,?,?,?,NULL,?,?,?,?,?)';
+                    array_push(
+                        $params,
+                        $item['lead_code'], $item['created_at_wib'], $item['lead_date'], $item['agent_id'],
+                        $item['source'], $item['customer_name'], $item['phone_norm'], $item['alamat_lengkap'],
+                        $item['coords'], $item['remarks'], $item['sub_reason'], $item['notes'],
+                        $item['tms_status'], $item['tms_updated_at'], $item['tms_updated_by'], $item['updated_at']
+                    );
+                } else {
+                    $placeholders[] = '(?,?,?,?,?,?,?,?,?,?,?,NULL,?,?)';
+                    array_push(
+                        $params,
+                        $item['lead_code'], $item['created_at_wib'], $item['lead_date'], $item['agent_id'],
+                        $item['source'], $item['customer_name'], $item['phone_norm'], $item['alamat_lengkap'],
+                        $item['coords'], $item['remarks'], $item['sub_reason'], $item['notes'], $item['updated_at']
+                    );
+                }
+            }
+            $colList = $hasTms
+                ? '(lead_code, created_at_wib, lead_date, agent_id, source, customer_name, phone_normalized, alamat_lengkap, coords, remarks, sub_reason, fu_datetime, notes, tms_status, tms_updated_at, tms_updated_by, updated_at)'
+                : '(lead_code, created_at_wib, lead_date, agent_id, source, customer_name, phone_normalized, alamat_lengkap, coords, remarks, sub_reason, fu_datetime, notes, updated_at)';
+            $pdo->prepare("INSERT INTO qiscus_leads {$colList} VALUES " . implode(', ', $placeholders))->execute($params);
+        }
+    }
+
+    return [
+        'added'     => $added,
+        'updated'   => $updated,
+        'unchanged' => $unchanged,
+        'skipped'   => $skipped,
+        'errors'    => $errors,
+    ];
 }
 
 function parse_csv_to_assoc(string $csvText): array
@@ -343,6 +458,10 @@ if ($action === 'save_url') {
 
 if ($action === 'sync_url') {
     $rawUrl = trim((string)($body['gsheet_url'] ?? ''));
+    $filterMonth = trim((string)($body['filter_month'] ?? ''));
+    if ($filterMonth !== '' && !preg_match('/^\d{4}-\d{2}$/', $filterMonth)) {
+        $filterMonth = '';
+    }
     if ($rawUrl === '' && $caps['has_gsheet']) {
         $stU = $pdo->prepare('SELECT gsheet_url FROM users WHERE id = :id LIMIT 1');
         $stU->execute([':id' => $targetAgentId]);
@@ -361,7 +480,7 @@ if ($action === 'sync_url') {
         CURLOPT_RETURNTRANSFER => true,
         CURLOPT_FOLLOWLOCATION => true,
         CURLOPT_MAXREDIRS      => 5,
-        CURLOPT_TIMEOUT        => 25,
+        CURLOPT_TIMEOUT        => 45,
         CURLOPT_USERAGENT      => 'AlfaWolfSquad-GSheetSync/1.0',
     ]);
     $csvBody = curl_exec($ch);
@@ -387,6 +506,7 @@ if ($action === 'sync_url') {
     }
 
     $parsedRows = parse_csv_to_assoc((string)$csvBody);
+    unset($csvBody);
     if (empty($parsedRows)) {
         json_response(false, null, 'Tidak ada baris data terbaca dari tab Google Sheet tersebut.', ['gsheet' => 'empty'], 422);
     }
@@ -399,7 +519,7 @@ if ($action === 'sync_url') {
 
     $pdo->beginTransaction();
     try {
-        $res = sync_upsert_lead_rows($pdo, $parsedRows, $targetAgentId, $actorId, $caps['has_tms']);
+        $res = sync_upsert_lead_rows($pdo, $parsedRows, $targetAgentId, $actorId, $caps['has_tms'], $filterMonth);
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();
@@ -408,13 +528,18 @@ if ($action === 'sync_url') {
 
     write_audit_log($pdo, $actorId, 'LEAD_GSHEET_SYNC', 'users', (string)$targetAgentId, [
         'username' => $agRow['username'],
-        'added' => $res['added'], 'updated' => $res['updated'], 'skipped' => $res['skipped'],
+        'filter_month' => $filterMonth !== '' ? $filterMonth : 'ALL',
+        'added' => $res['added'], 'updated' => $res['updated'], 'unchanged' => $res['unchanged'], 'skipped' => $res['skipped'],
     ]);
-    json_response(true, $res, "Sync GSheet {$agRow['full_name']} selesai: +{$res['added']} baru, {$res['updated']} update, {$res['skipped']} dilewati.");
+    json_response(true, $res, "Sync GSheet {$agRow['full_name']} selesai: +{$res['added']} baru, {$res['updated']} update, {$res['unchanged']} tetap, {$res['skipped']} dilewati.");
 }
 
 if ($action === 'import_chunk') {
     $rows = $body['rows'] ?? null;
+    $filterMonth = trim((string)($body['filter_month'] ?? ''));
+    if ($filterMonth !== '' && !preg_match('/^\d{4}-\d{2}$/', $filterMonth)) {
+        $filterMonth = '';
+    }
     if (!is_array($rows) || empty($rows)) {
         json_response(false, null, 'Payload rows kosong.', ['rows' => 'empty'], 422);
     }
@@ -423,7 +548,7 @@ if ($action === 'import_chunk') {
     }
     $pdo->beginTransaction();
     try {
-        $res = sync_upsert_lead_rows($pdo, $rows, $targetAgentId, $actorId, $caps['has_tms']);
+        $res = sync_upsert_lead_rows($pdo, $rows, $targetAgentId, $actorId, $caps['has_tms'], $filterMonth);
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();
@@ -431,9 +556,9 @@ if ($action === 'import_chunk') {
     }
     write_audit_log($pdo, $actorId, 'LEAD_IMPORT_CHUNK', 'users', (string)$targetAgentId, [
         'username' => $agRow['username'],
-        'added' => $res['added'], 'updated' => $res['updated'], 'skipped' => $res['skipped'],
+        'added' => $res['added'], 'updated' => $res['updated'], 'unchanged' => $res['unchanged'], 'skipped' => $res['skipped'],
     ]);
-    json_response(true, $res, "Import {$agRow['full_name']}: +{$res['added']} baru, {$res['updated']} update, {$res['skipped']} dilewati.");
+    json_response(true, $res, "Import {$agRow['full_name']}: +{$res['added']} baru, {$res['updated']} update, {$res['unchanged']} tetap, {$res['skipped']} dilewati.");
 }
 
 json_response(false, null, 'Action tidak dikenali.', [], 422);

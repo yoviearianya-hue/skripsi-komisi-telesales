@@ -663,7 +663,9 @@ $bootState = [
                 <div class="flex flex-wrap gap-2">
                     <button id="ls-save-url-btn" type="button" class="px-4 py-2 rounded-xl bg-white border border-sky-300 hover:bg-sky-100 text-sky-900 text-xs font-bold">Simpan Link ke Staff</button>
                     <button id="ls-sync-url-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold">Tarik &amp; Sync dari GSheet</button>
+                    <button id="ls-sync-all-btn" type="button" class="hidden px-4 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-amber-300 text-xs font-extrabold">Sync Semua Staff Aktif</button>
                 </div>
+                <div id="ls-sync-all-progress" class="hidden rounded-xl bg-white border border-sky-200 p-3 text-[11px] font-semibold text-slate-700 space-y-1 max-h-40 overflow-y-auto"></div>
             </div>
 
             <!-- Opsi B: Upload Excel / CSV via SheetJS -->
