@@ -615,23 +615,6 @@
                         </tbody>
                     </table>
                 </div>
-                <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div class="font-semibold text-slate-600">
-                        Menampilkan <b>${pg.showing_from}&ndash;${pg.showing_to}</b> dari <b>${pg.total_rows}</b> data
-                        ${String(pg.per_page) === 'all' ? ' (Mode Lihat Semua)' : ` &bull; Halaman <b>${pg.page}</b> / <b>${pg.total_pages}</b>`}
-                    </div>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                        ${String(pg.per_page) !== 'all' ? `
-                            <button type="button" id="pg-first" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&laquo; Awal</button>
-                            <button type="button" id="pg-prev" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&lsaquo; Prev</button>
-                            <button type="button" id="pg-next" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Next &rsaquo;</button>
-                            <button type="button" id="pg-last" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Akhir &raquo;</button>
-                            <button type="button" id="pg-toggle-all" class="ml-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold">Lihat Semua</button>
-                        ` : `
-                            <button type="button" id="pg-toggle-all" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">Kembali ke 25 Data</button>
-                        `}
-                    </div>
-                </div>
             </div>
         `;
 
@@ -1346,23 +1329,6 @@
                             ` : ''}
                         </tbody>
                     </table>
-                </div>
-                <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div class="font-semibold text-slate-600">
-                        Menampilkan <b>${pg.showing_from}&ndash;${pg.showing_to}</b> dari <b>${pg.total_rows}</b> data
-                        ${String(pg.per_page) === 'all' ? ' (Mode Lihat Semua)' : ` &bull; Halaman <b>${pg.page}</b> / <b>${pg.total_pages}</b>`}
-                    </div>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                        ${String(pg.per_page) !== 'all' ? `
-                            <button type="button" id="pg-first" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&laquo; Awal</button>
-                            <button type="button" id="pg-prev" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&lsaquo; Prev</button>
-                            <button type="button" id="pg-next" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Next &rsaquo;</button>
-                            <button type="button" id="pg-last" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Akhir &raquo;</button>
-                            <button type="button" id="pg-toggle-all" class="ml-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold">Lihat Semua</button>
-                        ` : `
-                            <button type="button" id="pg-toggle-all" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">Kembali ke 25 Data</button>
-                        `}
-                    </div>
                 </div>
             </div>
         `;
@@ -2611,23 +2577,6 @@
                             }).join('') : `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400 font-semibold">Tidak ada akun sesuai filter.</td></tr>`}
                         </tbody>
                     </table>
-                </div>
-                <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div class="font-semibold text-slate-600">
-                        Menampilkan <b>${pg.showing_from}&ndash;${pg.showing_to}</b> dari <b>${pg.total_rows}</b> data
-                        ${String(pg.per_page) === 'all' ? ' (Mode Lihat Semua)' : ` &bull; Halaman <b>${pg.page}</b> / <b>${pg.total_pages}</b>`}
-                    </div>
-                    <div class="flex flex-wrap items-center gap-1.5">
-                        ${String(pg.per_page) !== 'all' ? `
-                            <button type="button" id="pg-first" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&laquo; Awal</button>
-                            <button type="button" id="pg-prev" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&lsaquo; Prev</button>
-                            <button type="button" id="pg-next" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Next &rsaquo;</button>
-                            <button type="button" id="pg-last" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Akhir &raquo;</button>
-                            <button type="button" id="pg-toggle-all" class="ml-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold">Lihat Semua</button>
-                        ` : `
-                            <button type="button" id="pg-toggle-all" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">Kembali ke 25 Data</button>
-                        `}
-                    </div>
                 </div>
             </div>
         `;
