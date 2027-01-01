@@ -21,6 +21,9 @@
             agentId: '',
             tmsStatus: '',
             search: '',
+            leadSort: 'newest',
+            leadPerPage: '25',
+            leadPage: 1,
             attMode: 'day',
             attDate: BOOT.today_wib || new Date().toISOString().slice(0, 10),
             saBasis: 'active_date',
@@ -612,6 +615,23 @@
                         </tbody>
                     </table>
                 </div>
+                <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="font-semibold text-slate-600">
+                        Menampilkan <b>${pg.showing_from}&ndash;${pg.showing_to}</b> dari <b>${pg.total_rows}</b> data
+                        ${String(pg.per_page) === 'all' ? ' (Mode Lihat Semua)' : ` &bull; Halaman <b>${pg.page}</b> / <b>${pg.total_pages}</b>`}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        ${String(pg.per_page) !== 'all' ? `
+                            <button type="button" id="pg-first" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&laquo; Awal</button>
+                            <button type="button" id="pg-prev" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&lsaquo; Prev</button>
+                            <button type="button" id="pg-next" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Next &rsaquo;</button>
+                            <button type="button" id="pg-last" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Akhir &raquo;</button>
+                            <button type="button" id="pg-toggle-all" class="ml-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold">Lihat Semua</button>
+                        ` : `
+                            <button type="button" id="pg-toggle-all" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">Kembali ke 25 Data</button>
+                        `}
+                    </div>
+                </div>
             </div>
         `;
 
@@ -807,10 +827,21 @@
         if (isAdm && state.filters.agentId) qs.set('agent_id', state.filters.agentId);
         if (state.filters.search) qs.set('search', state.filters.search);
 
+        const expQs = qs.toString(); // Query Export CSV selalu mengambil SEMUA baris sesuai filter
+        qs.set('sort', state.filters.leadSort || 'newest');
+        qs.set('per_page', state.filters.leadPerPage || '25');
+        qs.set('page', String(state.filters.leadPage || 1));
+
         const res = await api(`api/leads.php?${qs.toString()}`);
         state.leadsCache = res.data.rows || [];
         state.staffCache = res.data.staff || [];
         const lSum = res.data.summary || { total: state.leadsCache.length, sudah_tms: 0, belum_tms: 0 };
+        const pg = res.data.pagination || {
+            page: 1, per_page: state.filters.leadPerPage || '25', sort: state.filters.leadSort || 'newest',
+            total_rows: lSum.total, total_pages: 1,
+            showing_from: state.leadsCache.length ? 1 : 0, showing_to: state.leadsCache.length, capped: false,
+        };
+        state.filters.leadPage = pg.page;
 
         root.innerHTML = `
             <!-- FORM INPUT LEAD DATA (4 BARIS RAPI SEJAJAR h-[44px], TANPA PAKET / AREA / TARGET CALL) -->
@@ -889,21 +920,34 @@
             ${renderFilterControlsHtml(extra)}
 
             <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
                     <div class="flex flex-wrap items-center gap-2 text-xs font-bold">
                         <span class="px-3 py-1 rounded-full bg-slate-100 text-slate-800">Total: <span class="text-sky-700">${lSum.total}</span> Lead Data</span>
                         <button type="button" id="chip-tms-sudah" class="px-3 py-1 rounded-full bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 transition">Sudah TMS: ${lSum.sudah_tms}</button>
                         <button type="button" id="chip-tms-belum" class="px-3 py-1 rounded-full bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 transition">Belum TMS: ${lSum.belum_tms}</button>
-                        <span class="text-[11px] font-normal text-slate-500 ml-1">(Klik badge di kolom <b>Input TMS</b> untuk kroscek / koreksi)</span>
+                        <span class="px-2.5 py-1 rounded-full bg-sky-50 border border-sky-200 text-sky-800 text-[11px]">Tampil: ${pg.showing_from}&ndash;${pg.showing_to} dari ${pg.total_rows}</span>
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
-                        <button type="button" id="open-lead-sync-btn" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Sync GSheet / Import Excel</button>
-                        <a href="api/leads.php?export=csv&${qs.toString()}" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Export CSV (Tanpa Paket)</a>
+                        <select id="lead-sort-sel" title="Urutan data" class="h-[36px] px-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                            <option value="newest" ${(state.filters.leadSort || 'newest') === 'newest' ? 'selected' : ''}>Terbaru (1&ndash;25 Terakhir)</option>
+                            <option value="oldest" ${state.filters.leadSort === 'oldest' ? 'selected' : ''}>Terlama</option>
+                            <option value="name_asc" ${state.filters.leadSort === 'name_asc' ? 'selected' : ''}>Nama A&ndash;Z</option>
+                            <option value="remarks_asc" ${state.filters.leadSort === 'remarks_asc' ? 'selected' : ''}>Remarks A&ndash;Z</option>
+                        </select>
+                        <select id="lead-perpage-sel" title="Jumlah baris per halaman" class="h-[36px] px-2.5 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                            <option value="25" ${String(state.filters.leadPerPage || '25') === '25' ? 'selected' : ''}>25 data</option>
+                            <option value="50" ${String(state.filters.leadPerPage) === '50' ? 'selected' : ''}>50 data</option>
+                            <option value="100" ${String(state.filters.leadPerPage) === '100' ? 'selected' : ''}>100 data</option>
+                            <option value="all" ${String(state.filters.leadPerPage) === 'all' ? 'selected' : ''}>Lihat Semua</option>
+                        </select>
+                        <button type="button" id="open-lead-sync-btn" class="h-[36px] px-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-bold">Sync GSheet / Import Excel</button>
+                        <a href="api/leads.php?export=csv&${expQs}" class="h-[36px] inline-flex items-center px-3.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold">Export CSV (Tanpa Paket)</a>
                     </div>
                 </div>
-                <div class="overflow-x-auto">
+                ${pg.capped ? `<div class="px-5 py-2 bg-amber-50 border-b border-amber-200 text-[11px] font-semibold text-amber-900">Demi menjaga performa browser &amp; server, mode Lihat Semua dibatasi 5.000 baris pertama. Gunakan Filter tanggal atau tombol Export CSV untuk seluruh ${pg.total_rows} data.</div>` : ''}
+                <div class="overflow-auto max-h-[65vh]">
                     <table class="w-full text-xs text-left">
-                        <thead class="bg-slate-900 text-slate-100 uppercase text-[11px]">
+                        <thead class="bg-slate-900 text-slate-100 uppercase text-[11px] sticky top-0 z-10 shadow-sm">
                             <tr>
                                 <th class="px-3 py-3">Waktu (WIB)</th>
                                 <th class="px-3 py-3">Agent</th>
@@ -960,6 +1004,23 @@
                             }).join('') : `<tr><td colspan="11" class="px-4 py-8 text-center text-slate-500">Belum ada Lead Data untuk filter ini.</td></tr>`}
                         </tbody>
                     </table>
+                </div>
+                <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="font-semibold text-slate-600">
+                        Menampilkan <b>${pg.showing_from}&ndash;${pg.showing_to}</b> dari <b>${pg.total_rows}</b> data
+                        ${String(pg.per_page) === 'all' ? ' (Mode Lihat Semua)' : ` &bull; Halaman <b>${pg.page}</b> / <b>${pg.total_pages}</b>`}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        ${String(pg.per_page) !== 'all' ? `
+                            <button type="button" id="pg-first" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&laquo; Awal</button>
+                            <button type="button" id="pg-prev" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&lsaquo; Prev</button>
+                            <button type="button" id="pg-next" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Next &rsaquo;</button>
+                            <button type="button" id="pg-last" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Akhir &raquo;</button>
+                            <button type="button" id="pg-toggle-all" class="ml-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold">Lihat Semua</button>
+                        ` : `
+                            <button type="button" id="pg-toggle-all" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">Kembali ke 25 Data</button>
+                        `}
+                    </div>
                 </div>
             </div>
         `;
@@ -1028,20 +1089,37 @@
             }
         });
 
-        document.getElementById('flt-remarks').addEventListener('change', (e) => { state.filters.remarks = e.target.value; });
-        document.getElementById('flt-sub').addEventListener('change', (e) => { state.filters.subReason = e.target.value; });
-        document.getElementById('flt-tms').addEventListener('change', (e) => { state.filters.tmsStatus = e.target.value; });
-        document.getElementById('flt-search').addEventListener('input', (e) => { state.filters.search = e.target.value; });
+        document.getElementById('flt-remarks').addEventListener('change', (e) => { state.filters.remarks = e.target.value; state.filters.leadPage = 1; });
+        document.getElementById('flt-sub').addEventListener('change', (e) => { state.filters.subReason = e.target.value; state.filters.leadPage = 1; });
+        document.getElementById('flt-tms').addEventListener('change', (e) => { state.filters.tmsStatus = e.target.value; state.filters.leadPage = 1; });
+        document.getElementById('flt-search').addEventListener('input', (e) => { state.filters.search = e.target.value; state.filters.leadPage = 1; });
         document.getElementById('chip-tms-sudah').addEventListener('click', () => {
             state.filters.tmsStatus = state.filters.tmsStatus === 'Sudah Input' ? '' : 'Sudah Input';
+            state.filters.leadPage = 1;
             renderCurrentPage();
         });
         document.getElementById('chip-tms-belum').addEventListener('click', () => {
             state.filters.tmsStatus = state.filters.tmsStatus === 'Belum Input' ? '' : 'Belum Input';
+            state.filters.leadPage = 1;
+            renderCurrentPage();
+        });
+        const sortSel = document.getElementById('lead-sort-sel');
+        if (sortSel) sortSel.addEventListener('change', (e) => { state.filters.leadSort = e.target.value; state.filters.leadPage = 1; renderCurrentPage(); });
+        const ppSel = document.getElementById('lead-perpage-sel');
+        if (ppSel) ppSel.addEventListener('change', (e) => { state.filters.leadPerPage = e.target.value; state.filters.leadPage = 1; renderCurrentPage(); });
+        const goPage = (p) => { state.filters.leadPage = p; renderCurrentPage(); };
+        const bFirst = document.getElementById('pg-first'); if (bFirst) bFirst.addEventListener('click', () => goPage(1));
+        const bPrev = document.getElementById('pg-prev'); if (bPrev) bPrev.addEventListener('click', () => goPage(Math.max(1, pg.page - 1)));
+        const bNext = document.getElementById('pg-next'); if (bNext) bNext.addEventListener('click', () => goPage(Math.min(pg.total_pages, pg.page + 1)));
+        const bLast = document.getElementById('pg-last'); if (bLast) bLast.addEventListener('click', () => goPage(pg.total_pages));
+        const bToggleAll = document.getElementById('pg-toggle-all');
+        if (bToggleAll) bToggleAll.addEventListener('click', () => {
+            state.filters.leadPerPage = String(state.filters.leadPerPage) === 'all' ? '25' : 'all';
+            state.filters.leadPage = 1;
             renderCurrentPage();
         });
         document.getElementById('open-lead-sync-btn').addEventListener('click', () => openLeadSyncModal());
-        bindFilterBar(() => renderCurrentPage());
+        bindFilterBar(() => { state.filters.leadPage = 1; renderCurrentPage(); });
 
         document.querySelectorAll('.lead-tms-btn').forEach((b) => {
             b.addEventListener('click', () => {
@@ -1268,6 +1346,23 @@
                             ` : ''}
                         </tbody>
                     </table>
+                </div>
+                <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="font-semibold text-slate-600">
+                        Menampilkan <b>${pg.showing_from}&ndash;${pg.showing_to}</b> dari <b>${pg.total_rows}</b> data
+                        ${String(pg.per_page) === 'all' ? ' (Mode Lihat Semua)' : ` &bull; Halaman <b>${pg.page}</b> / <b>${pg.total_pages}</b>`}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        ${String(pg.per_page) !== 'all' ? `
+                            <button type="button" id="pg-first" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&laquo; Awal</button>
+                            <button type="button" id="pg-prev" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&lsaquo; Prev</button>
+                            <button type="button" id="pg-next" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Next &rsaquo;</button>
+                            <button type="button" id="pg-last" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Akhir &raquo;</button>
+                            <button type="button" id="pg-toggle-all" class="ml-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold">Lihat Semua</button>
+                        ` : `
+                            <button type="button" id="pg-toggle-all" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">Kembali ke 25 Data</button>
+                        `}
+                    </div>
                 </div>
             </div>
         `;
@@ -2516,6 +2611,23 @@
                             }).join('') : `<tr><td colspan="7" class="px-4 py-8 text-center text-slate-400 font-semibold">Tidak ada akun sesuai filter.</td></tr>`}
                         </tbody>
                     </table>
+                </div>
+                <div class="px-5 py-3 border-t border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="font-semibold text-slate-600">
+                        Menampilkan <b>${pg.showing_from}&ndash;${pg.showing_to}</b> dari <b>${pg.total_rows}</b> data
+                        ${String(pg.per_page) === 'all' ? ' (Mode Lihat Semua)' : ` &bull; Halaman <b>${pg.page}</b> / <b>${pg.total_pages}</b>`}
+                    </div>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        ${String(pg.per_page) !== 'all' ? `
+                            <button type="button" id="pg-first" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&laquo; Awal</button>
+                            <button type="button" id="pg-prev" ${pg.page <= 1 ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">&lsaquo; Prev</button>
+                            <button type="button" id="pg-next" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Next &rsaquo;</button>
+                            <button type="button" id="pg-last" ${pg.page >= pg.total_pages ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-100 disabled:opacity-40 font-semibold">Akhir &raquo;</button>
+                            <button type="button" id="pg-toggle-all" class="ml-1 px-3 py-1.5 rounded-lg bg-slate-900 hover:bg-slate-800 text-white font-bold">Lihat Semua</button>
+                        ` : `
+                            <button type="button" id="pg-toggle-all" class="px-3 py-1.5 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold">Kembali ke 25 Data</button>
+                        `}
+                    </div>
                 </div>
             </div>
         `;

@@ -69,9 +69,9 @@ if (!function_exists('waf_inspect_input')) {
             return [false, 'WAF Firewall: Input melebihi batas panjang karakter aman!'];
         }
         $patterns = [
-            'SQL Injection (SQLi)' => '/(\b(union\s+select|select\s+.*\s+from|insert\s+into|drop\s+table|delete\s+from|sleep\s*\(|benchmark\s*\(|information_schema)\b|\'\s*or\s*\'1\'\s*=\s*\'1|\'\s*or\s*1\s*=\s*1|--\s|\/\*.*\*\/)/i',
-            'Cross-Site Scripting (XSS)' => '/(<\s*script\b|javascript\s*:|onerror\s*=|onload\s*=|<\s*iframe\b|alert\s*\(|document\.cookie)/i',
-            'Path Traversal (LFI)' => '/(\.\.\/|\.\.\\\\|\/etc\/passwd|cmd\.exe|powershell\.exe)/i',
+            'SQL Injection (SQLi)' => '/(\b(union\s+select|select\s+.*\s+from|insert\s+into|drop\s+table|delete\s+from|sleep\s*\(|benchmark\s*\(|information_schema|load_file\s*\(|into\s+outfile)\b|\'\s*or\s*\'1\'\s*=\s*\'1|\'\s*or\s*1\s*=\s*1|--\s|\/\*.*\*\/)/i',
+            'Cross-Site Scripting (XSS)' => '/(<\s*script\b|javascript\s*:|vbscript\s*:|onerror\s*=|onload\s*=|onclick\s*=|onmouseover\s*=|<\s*iframe\b|<\s*svg\b.*on\w+|alert\s*\(|document\.cookie)/i',
+            'Path Traversal / RCE / Wrapper' => '/(\.\.\/|\.\.\\\\|\/etc\/passwd|cmd\.exe|powershell\.exe|php:\/\/|phar:\/\/|expect:\/\/|data:\/\/text\/html|\bbase64_decode\s*\(|\beval\s*\(|\x00)/i',
         ];
         foreach ($patterns as $type => $regex) {
             if (preg_match($regex, $val)) {
@@ -85,15 +85,61 @@ if (!function_exists('waf_inspect_input')) {
     }
 }
 
+if (!function_exists('user_rate_hash')) {
+    function user_rate_hash(string $u): string
+    {
+        $un = strtolower(trim($u));
+        return $un !== '' ? ('u:' . hash('sha256', $un . '|oxygen_waf_2026')) : '';
+    }
+}
+
+if (!function_exists('waf_with_rate_file')) {
+    /** Membaca & memperbarui file rate-limit secara atomik menggunakan flock(). */
+    function waf_with_rate_file(string $rateFile, callable $fn)
+    {
+        $dir = dirname($rateFile);
+        if (!@is_dir($dir)) {
+            @mkdir($dir, 0750, true);
+        }
+        $fp = @fopen($rateFile, 'c+');
+        if (!$fp) {
+            $data = load_json_safe($rateFile, []);
+            [$res, $dirty] = $fn($data);
+            if ($dirty) {
+                @file_put_contents($rateFile, json_encode($data), LOCK_EX);
+            }
+            return $res;
+        }
+        @flock($fp, LOCK_EX);
+        $raw = stream_get_contents($fp);
+        $data = ($raw !== false && trim($raw) !== '') ? (json_decode($raw, true) ?: []) : [];
+        if (!is_array($data)) {
+            $data = [];
+        }
+        [$res, $dirty] = $fn($data);
+        if ($dirty) {
+            ftruncate($fp, 0);
+            rewind($fp);
+            fwrite($fp, json_encode($data));
+            fflush($fp);
+        }
+        @flock($fp, LOCK_UN);
+        fclose($fp);
+        return $res;
+    }
+}
+
 if (!function_exists('rate_limit_status')) {
-    function rate_limit_status(string $rateFile): array
+    function rate_limit_status(string $rateFile, string $username = ''): array
     {
         $ipKey = client_ip_hash();
+        $uKey = user_rate_hash($username);
         $now = time();
         $sessUntil = (int)($_SESSION['waf_lockout_until'] ?? 0);
         $data = load_json_safe($rateFile, []);
-        $rec = $data[$ipKey] ?? ['fails' => 0, 'until' => 0];
-        $until = max($sessUntil, (int)($rec['until'] ?? 0));
+        $ipUntil = (int)($data[$ipKey]['until'] ?? 0);
+        $uUntil = ($uKey !== '') ? (int)($data[$uKey]['until'] ?? 0) : 0;
+        $until = max($sessUntil, $ipUntil, $uUntil);
         if ($now < $until) {
             return [true, $until - $now];
         }
@@ -102,47 +148,70 @@ if (!function_exists('rate_limit_status')) {
 }
 
 if (!function_exists('rate_limit_fail')) {
+    /** Progressive brute-force lockout per IP DAN per username (5->3m, 10->15m, 15+->60m). */
     function rate_limit_fail(string $rateFile, string $logFile, string $u): array
     {
         $ipKey = client_ip_hash();
+        $uKey = user_rate_hash($u);
         $now = time();
-        $data = load_json_safe($rateFile, []);
-        foreach ($data as $k => $v) {
-            if (($v['ts'] ?? 0) < $now - 3600) {
-                unset($data[$k]);
+
+        $result = waf_with_rate_file($rateFile, static function (array &$data) use ($ipKey, $uKey, $now) {
+            foreach ($data as $k => $v) {
+                if ((int)($v['ts'] ?? 0) < $now - 7200 && (int)($v['until'] ?? 0) < $now) {
+                    unset($data[$k]);
+                }
             }
-        }
-        $rec = $data[$ipKey] ?? ['fails' => 0, 'until' => 0, 'ts' => $now];
-        $fails = max((int)($_SESSION['waf_failed_attempts'] ?? 0), (int)$rec['fails']) + 1;
-        $_SESSION['waf_failed_attempts'] = $fails;
-        $locked = false;
-        if ($fails >= 5) {
-            $until = $now + 180;
+            $ipRec = $data[$ipKey] ?? ['fails' => 0, 'total' => 0, 'until' => 0, 'ts' => $now];
+            $uRec = ($uKey !== '') ? ($data[$uKey] ?? ['fails' => 0, 'total' => 0, 'until' => 0, 'ts' => $now]) : null;
+
+            $ipTotal = (int)($ipRec['total'] ?? $ipRec['fails'] ?? 0) + 1;
+            $uTotal = $uRec ? ((int)($uRec['total'] ?? $uRec['fails'] ?? 0) + 1) : 0;
+            $fails = max((int)($_SESSION['waf_failed_attempts'] ?? 0), (int)($ipRec['fails'] ?? 0)) + 1;
+
+            $lockSec = 0;
+            if ($ipTotal >= 15 || $uTotal >= 15) {
+                $lockSec = 3600;
+            } elseif ($ipTotal >= 10 || $uTotal >= 10) {
+                $lockSec = 900;
+            } elseif ($fails >= 5 || $uTotal >= 5) {
+                $lockSec = 180;
+            }
+
+            $locked = $lockSec > 0;
+            $until = $locked ? ($now + $lockSec) : 0;
+            $data[$ipKey] = ['fails' => $locked ? 0 : $fails, 'total' => $ipTotal, 'until' => $until, 'ts' => $now];
+            if ($uKey !== '') {
+                $data[$uKey] = ['fails' => $locked ? 0 : $uTotal, 'total' => $uTotal, 'until' => $until, 'ts' => $now];
+            }
+            return [[$fails, $locked, $lockSec, $until], true];
+        });
+
+        [$fails, $locked, $lockSec, $until] = $result;
+        if ($locked) {
             $_SESSION['waf_lockout_until'] = $until;
             $_SESSION['waf_failed_attempts'] = 0;
-            $data[$ipKey] = ['fails' => 0, 'until' => $until, 'ts' => $now];
-            $locked = true;
-            waf_log_event($logFile, 'BRUTE-FORCE-LOCKOUT', $u, 'IP/Sesi dikunci 180 detik setelah 5x gagal');
+            waf_log_event($logFile, 'BRUTE-FORCE-LOCKOUT', $u, "IP/Akun dikunci {$lockSec} detik (percobaan gagal berulang)");
         } else {
-            $data[$ipKey] = ['fails' => $fails, 'until' => 0, 'ts' => $now];
+            $_SESSION['waf_failed_attempts'] = $fails;
             waf_log_event($logFile, 'AUTH-FAIL', $u, "Gagal login ke-{$fails}/5");
         }
-        @file_put_contents($rateFile, json_encode($data), LOCK_EX);
-        return [$fails, $locked];
+        return [$fails, $locked, $lockSec];
     }
 }
 
 if (!function_exists('rate_limit_clear')) {
-    function rate_limit_clear(string $rateFile): void
+    function rate_limit_clear(string $rateFile, string $username = ''): void
     {
         $_SESSION['waf_failed_attempts'] = 0;
         $_SESSION['waf_lockout_until'] = 0;
         $ipKey = client_ip_hash();
-        $data = load_json_safe($rateFile, []);
-        if (isset($data[$ipKey])) {
-            unset($data[$ipKey]);
-            @file_put_contents($rateFile, json_encode($data), LOCK_EX);
-        }
+        $uKey = user_rate_hash($username);
+        waf_with_rate_file($rateFile, static function (array &$data) use ($ipKey, $uKey) {
+            $dirty = false;
+            if (isset($data[$ipKey])) { unset($data[$ipKey]); $dirty = true; }
+            if ($uKey !== '' && isset($data[$uKey])) { unset($data[$uKey]); $dirty = true; }
+            return [true, $dirty];
+        });
     }
 }
 

@@ -78,8 +78,8 @@ if ($action === 'change_password') {
     $curPass = (string)($body['current_password'] ?? '');
     $newPass = trim((string)($body['new_password'] ?? ''));
     $confPass = trim((string)($body['confirm_password'] ?? ''));
-    if ($curPass === '' || strlen($newPass) < 8 || $newPass !== $confPass) {
-        json_response(false, null, 'Password baru minimal 8 karakter dan konfirmasi harus sama.', ['password' => 'invalid'], 422);
+    if ($curPass === '' || strlen($newPass) < 8 || !preg_match('/[A-Za-z]/', $newPass) || !preg_match('/[0-9]/', $newPass) || $newPass !== $confPass) {
+        json_response(false, null, 'Password baru minimal 8 karakter, wajib kombinasi huruf dan angka, dan konfirmasi harus sama.', ['password' => 'invalid'], 422);
     }
     $pdo = db_require();
     $st = $pdo->prepare('SELECT id, password_hash FROM users WHERE id = :id LIMIT 1');
@@ -147,13 +147,13 @@ if ($action === 'demo_switch') {
 }
 
 // Default: action === 'login'
-list($locked, $remain) = rate_limit_status($paths['rate_limit']);
+$rawUser = trim((string)($body['username'] ?? ''));
+$rawPass = trim((string)($body['password'] ?? ''));
+list($locked, $remain) = rate_limit_status($paths['rate_limit'], $rawUser);
 if ($locked) {
     json_response(false, null, "Terlalu banyak percobaan login gagal. Coba lagi dalam {$remain} detik.", ['rate_limit' => $remain], 429);
 }
 
-$rawUser = trim((string)($body['username'] ?? ''));
-$rawPass = trim((string)($body['password'] ?? ''));
 list($okU, $msgU) = waf_inspect_input($rawUser, $paths['audit_log']);
 list($okP, $msgP) = waf_inspect_input($rawPass, $paths['audit_log']);
 if (!$okU || !$okP) {
@@ -164,18 +164,23 @@ $clientDevice = is_array($body['client_device'] ?? null) ? $body['client_device'
 $pdo = db_conn();
 $res = authenticate_unified($rawUser, $rawPass, $pdo, $paths, $clientDevice);
 if (!$res['user']) {
-    list($fails, $kenaLock) = rate_limit_fail($paths['rate_limit'], $paths['audit_log'], $rawUser);
+    $rlFail = rate_limit_fail($paths['rate_limit'], $paths['audit_log'], $rawUser);
+    $fails = (int)$rlFail[0];
+    $kenaLock = !empty($rlFail[1]);
+    $lockSec = (int)($rlFail[2] ?? 180);
     $msg = $kenaLock
-        ? 'Login gagal 5 kali berturut-turut. IP dikunci sementara selama 180 detik.'
+        ? "Login gagal berulang kali. IP/akun dikunci sementara selama {$lockSec} detik."
         : ($res['error'] . ' (Percobaan ' . $fails . '/5)');
     json_response(false, null, $msg, ['auth' => 'invalid_credentials'], $kenaLock ? 429 : 401);
 }
 
-rate_limit_clear($paths['rate_limit']);
+rate_limit_clear($paths['rate_limit'], $rawUser);
 if (PHP_SAPI !== 'cli') {
     @session_regenerate_id(true);
 }
 $_SESSION['auth_user'] = $res['user'];
+$_SESSION['_sess_last_activity'] = time();
+$_SESSION['_sess_ua_hash'] = hash('sha256', (string)($_SERVER['HTTP_USER_AGENT'] ?? 'cli'));
 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
 json_response(true, [

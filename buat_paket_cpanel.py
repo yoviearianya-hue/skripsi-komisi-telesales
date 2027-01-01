@@ -63,8 +63,17 @@ def buat_paket_cpanel() -> None:
     # 2. Sinkronkan seluruh file web bersih dari cpanel_src/ ke cpanel_public_html/
     code_files_rel = _sync_cpanel_src_to_public()
 
-    # 3. Proteksi ketat direktori uploads/ dengan .htaccess
-    htaccess_uploads = """Options -Indexes
+    # 3. Proteksi ketat direktori uploads/ dengan .htaccess (anti-index + anti-eksekusi script PHP/CGI)
+    htaccess_uploads = """Options -Indexes -ExecCGI
+<FilesMatch "\\.(php[0-9]?|phtml|phar|cgi|pl|py|sh|exe|bat|json|log|sql|xlsx|xls|csv)$">
+    <IfModule mod_authz_core.c>
+        Require all denied
+    </IfModule>
+    <IfModule !mod_authz_core.c>
+        Order allow,deny
+        Deny from all
+    </IfModule>
+</FilesMatch>
 <IfModule mod_authz_core.c>
     Require all denied
 </IfModule>

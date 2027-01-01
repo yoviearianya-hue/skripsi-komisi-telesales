@@ -143,11 +143,20 @@ function build_leads_query(array $u, array $qParams, bool $hasTms, bool $include
         ? 'q.tms_status, q.tms_updated_at, q.tms_updated_by'
         : "'Belum Input' AS tms_status, NULL AS tms_updated_at, NULL AS tms_updated_by";
 
+    $sortKey = strtolower(trim((string)($qParams['sort'] ?? 'newest')));
+    $sortMap = [
+        'newest'      => 'q.lead_date DESC, q.created_at_wib DESC, q.id DESC',
+        'oldest'      => 'q.lead_date ASC, q.created_at_wib ASC, q.id ASC',
+        'name_asc'    => 'q.customer_name ASC, q.id DESC',
+        'remarks_asc' => 'q.remarks ASC, q.lead_date DESC, q.id DESC',
+    ];
+    $orderBy = $sortMap[$sortKey] ?? $sortMap['newest'];
+
     $sql = "SELECT q.*, {$tmsSelect}, u.full_name AS agent_name, u.username AS agent_username, u.initials AS agent_initials
             FROM qiscus_leads q
             JOIN users u ON u.id = q.agent_id
-            WHERE " . implode(' AND ', $where) . '
-            ORDER BY q.created_at_wib DESC, q.id DESC';
+            WHERE " . implode(' AND ', $where) . "
+            ORDER BY {$orderBy}";
     return [$sql, $bind];
 }
 
@@ -263,16 +272,14 @@ function fetch_lead_row_by_id(PDO $pdo, int $id, bool $hasTms): ?array
 }
 
 if ($method === 'GET') {
+    $isCsvExport = (($_GET['export'] ?? '') === 'csv');
     [$sql, $bind] = build_leads_query($u, $_GET, $hasTms, true);
-    $st = $pdo->prepare($sql);
-    $st->execute($bind);
-    $rows = $st->fetchAll();
 
-    // Hitung summary dengan agregasi GROUP BY ringan (tanpa menarik ulang ribuan baris q.*)
-    $summary = ['total' => count($rows), 'sudah_tms' => 0, 'belum_tms' => 0];
+    // Hitung summary & total baris terfilter dengan GROUP BY ringan (tanpa fetch ulang q.*)
+    $summary = ['total' => 0, 'sudah_tms' => 0, 'belum_tms' => 0];
+    $filteredTotal = 0;
     if ($hasTms) {
         [$sumSql, $sumBind] = build_leads_query($u, $_GET, $hasTms, false);
-        // Ubah proyeksi SELECT q.* ... ORDER BY ... menjadi GROUP BY ringan
         $fromPos = strpos($sumSql, 'FROM qiscus_leads q');
         $ordPos = strrpos($sumSql, 'ORDER BY');
         if ($fromPos !== false && $ordPos !== false) {
@@ -280,7 +287,6 @@ if ($method === 'GET') {
             $aggSql = "SELECT COALESCE(q.tms_status, 'Belum Input') AS tms_st, COUNT(*) AS cnt {$midClause} GROUP BY COALESCE(q.tms_status, 'Belum Input')";
             $stSum = $pdo->prepare($aggSql);
             $stSum->execute($sumBind);
-            $summary['total'] = 0;
             foreach ($stSum->fetchAll() as $sr) {
                 $cnt = (int)$sr['cnt'];
                 $summary['total'] += $cnt;
@@ -291,11 +297,76 @@ if ($method === 'GET') {
                 }
             }
         }
-    } else {
-        $summary['belum_tms'] = count($rows);
+        $tmsFilter = trim((string)($_GET['tms_status'] ?? ''));
+        if ($tmsFilter === 'Sudah Input') {
+            $filteredTotal = $summary['sudah_tms'];
+        } elseif ($tmsFilter === 'Belum Input') {
+            $filteredTotal = $summary['belum_tms'];
+        } else {
+            $filteredTotal = $summary['total'];
+        }
     }
 
-    if (($_GET['export'] ?? '') === 'csv') {
+    // Pagination server-side (default 25 data terakhir; 'all' dibatasi 5.000 baris JSON agar hemat RAM Paket Student)
+    $perPageRaw = strtolower(trim((string)($_GET['per_page'] ?? '25')));
+    $page = max(1, (int)($_GET['page'] ?? 1));
+    $sortKey = strtolower(trim((string)($qSort = $_GET['sort'] ?? 'newest')));
+    if (!in_array($sortKey, ['newest', 'oldest', 'name_asc', 'remarks_asc'], true)) {
+        $sortKey = 'newest';
+    }
+
+    $pagination = null;
+    if (!$isCsvExport) {
+        if (!$hasTms) {
+            $fromPos2 = strpos($sql, 'FROM qiscus_leads q');
+            $ordPos2 = strrpos($sql, 'ORDER BY');
+            if ($fromPos2 !== false && $ordPos2 !== false) {
+                $cntSql = 'SELECT COUNT(*) ' . substr($sql, $fromPos2, $ordPos2 - $fromPos2);
+                $stCnt = $pdo->prepare($cntSql);
+                $stCnt->execute($bind);
+                $filteredTotal = (int)$stCnt->fetchColumn();
+                $summary['total'] = $filteredTotal;
+                $summary['belum_tms'] = $filteredTotal;
+            }
+        }
+        if ($perPageRaw === 'all') {
+            $limit = 5000;
+            $offset = 0;
+            $page = 1;
+            $totalPages = 1;
+            $perPageOut = 'all';
+        } else {
+            $limit = in_array((int)$perPageRaw, [25, 50, 100], true) ? (int)$perPageRaw : 25;
+            $totalPages = max(1, (int)ceil($filteredTotal / $limit));
+            if ($page > $totalPages) {
+                $page = $totalPages;
+            }
+            $offset = ($page - 1) * $limit;
+            $perPageOut = $limit;
+        }
+        $sql .= ' LIMIT ' . (int)$limit . ' OFFSET ' . (int)$offset;
+        $st = $pdo->prepare($sql);
+        $st->execute($bind);
+        $rows = $st->fetchAll();
+
+        $cntRows = count($rows);
+        $pagination = [
+            'page'         => $page,
+            'per_page'     => $perPageOut,
+            'sort'         => $sortKey,
+            'total_rows'   => $filteredTotal,
+            'total_pages'  => $totalPages,
+            'showing_from' => $cntRows > 0 ? ($offset + 1) : 0,
+            'showing_to'   => $cntRows > 0 ? ($offset + $cntRows) : 0,
+            'capped'       => ($perPageRaw === 'all' && $filteredTotal > 5000),
+        ];
+    } else {
+        $st = $pdo->prepare($sql);
+        $st->execute($bind);
+        $rows = $st->fetchAll();
+    }
+
+    if ($isCsvExport) {
         if (!headers_sent() && PHP_SAPI !== 'cli') {
             header('Content-Type: text/csv; charset=utf-8');
             header('Content-Disposition: attachment; filename="lead_data_' . today_wib() . '.csv"');
@@ -359,8 +430,9 @@ if ($method === 'GET') {
     }
     json_response(true, [
         'rows'        => $rows,
-        'total'       => count($rows),
+        'total'       => $filteredTotal,
         'summary'     => $summary,
+        'pagination'  => $pagination,
         'tms_enabled' => $hasTms,
         'staff'       => $staffList,
         'taxonomy'    => REMARKS_TAXONOMY,

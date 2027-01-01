@@ -198,8 +198,13 @@ function bootstrap_session(): void
     }
 
     @ini_set('session.gc_maxlifetime', '28800'); // 8 jam — cukup untuk 1 shift Telesales (08:30-17:30 WIB)
+    @ini_set('session.use_strict_mode', '1');  // Cegah serangan session fixation
     @ini_set('session.cookie_httponly', '1');
     @ini_set('session.use_only_cookies', '1');
+    if (!is_local_host_request()) {
+        @ini_set('display_errors', '0');
+        @ini_set('log_errors', '1');
+    }
     if (PHP_VERSION_ID >= 70300) {
         @session_set_cookie_params([
             'lifetime' => 0,
@@ -227,12 +232,21 @@ function send_security_headers(bool $isApi = false): void
     if (headers_sent() || PHP_SAPI === 'cli') {
         return;
     }
+    $isHttps = (!empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off')
+        || (($_SERVER['SERVER_PORT'] ?? '') == 443)
+        || (strtolower((string)($_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '')) === 'https');
     header('X-Frame-Options: SAMEORIGIN');
     header('X-XSS-Protection: 1; mode=block');
     header('X-Content-Type-Options: nosniff');
     header('Referrer-Policy: strict-origin-when-cross-origin');
     header('Permissions-Policy: geolocation=(), microphone=(), camera=()');
-    header("Content-Security-Policy: frame-ancestors 'self';");
+    header('X-Permitted-Cross-Domain-Policies: none');
+    header('Cross-Origin-Opener-Policy: same-origin');
+    header('Cross-Origin-Resource-Policy: same-origin');
+    if ($isHttps && !is_local_host_request()) {
+        header('Strict-Transport-Security: max-age=31536000; includeSubDomains');
+    }
+    header("Content-Security-Policy: default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://cdn.tailwindcss.com https://cdn.jsdelivr.net; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: https:; connect-src 'self' https://docs.google.com https://cdn.jsdelivr.net; frame-ancestors 'self'; base-uri 'self'; form-action 'self'; object-src 'none';");
     // Anti-cache untuk API maupun entry HTML agar token CSRF & sesi tidak pernah basi (bfcache / proxy / LiteSpeed)
     header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
     header('Pragma: no-cache');
@@ -270,6 +284,19 @@ function read_json_input(): array
 
 function require_csrf_api(?array $body = null): void
 {
+    // Defense-in-depth: cek Origin header bila dikirim browser (cegah cross-site mutation)
+    $origin = trim((string)($_SERVER['HTTP_ORIGIN'] ?? ''));
+    $host = strtolower(trim((string)($_SERVER['HTTP_HOST'] ?? '')));
+    if ($origin !== '' && $host !== '' && PHP_SAPI !== 'cli') {
+        $origHost = strtolower((string)(parse_url($origin, PHP_URL_HOST) ?? ''));
+        $origPort = parse_url($origin, PHP_URL_PORT);
+        $curHostOnly = explode(':', $host)[0];
+        $curPort = str_contains($host, ':') ? (int)explode(':', $host)[1] : null;
+        if ($origHost !== '' && ($origHost !== $curHostOnly || ($origPort !== null && $curPort !== null && $origPort !== $curPort))) {
+            json_response(false, null, 'Origin request tidak diizinkan (proteksi CSRF lintas domain).', ['csrf' => 'bad_origin'], 403);
+        }
+    }
+
     $expected = get_csrf_token();
     $hdr = (string)($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
     if ($hdr === '' && function_exists('getallheaders')) {

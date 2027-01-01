@@ -1682,6 +1682,7 @@ $authUser = $_SESSION['auth_user'] ?? null;
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Portal Eksekutif Telesales Oxygen ISP — Terproteksi WAF &amp; Firewall</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230B1324'/%3E%3Cpath d='M16 14L26 26H38L48 14L50 34L32 52L14 34Z' fill='%230EA5E9'/%3E%3Cpolygon points='24,33 29,31 27,36' fill='%23FBBF24'/%3E%3Cpolygon points='40,33 35,31 37,36' fill='%23FBBF24'/%3E%3C/svg%3E">
     <style>
         * { box-sizing: border-box; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
         body { margin: 0; background: #f1f5f9; color: #0f172a; }

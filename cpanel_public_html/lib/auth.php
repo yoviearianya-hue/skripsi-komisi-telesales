@@ -357,6 +357,10 @@ function authenticate_unified(
             $st = $pdo->prepare('SELECT * FROM users WHERE LOWER(username) = :u LIMIT 1');
             $st->execute([':u' => $u]);
             $dbUser = $st->fetch();
+            if (!$dbUser) {
+                // Timing guard: mencegah attackers menebak username valid lewat selisih waktu respons BCrypt
+                password_verify($p, '$2y$10$Vp/OW72zqI/rLhTCDqpRk.MxG58mLHnd.fqkDd6hvoO7fQN8kVjt.');
+            }
             $isNotArchived = !array_key_exists('is_archived', $dbUser ?: []) || (int)($dbUser['is_archived'] ?? 0) === 0;
             if ($dbUser && (int)$dbUser['is_active'] === 1 && $isNotArchived && password_verify($p, (string)$dbUser['password_hash'])) {
                 $role = (string)$dbUser['role']; // admin | staff
@@ -514,7 +518,23 @@ function current_auth_user(): ?array
 {
     bootstrap_session();
     $u = $_SESSION['auth_user'] ?? null;
-    return (is_array($u) && !empty($u['logged_in'])) ? $u : null;
+    if (!is_array($u) || empty($u['logged_in'])) {
+        return null;
+    }
+    // Idle timeout 2 jam + validasi hash User-Agent untuk mencegah pembajakan cookie sesi
+    $now = time();
+    $last = (int)($_SESSION['_sess_last_activity'] ?? $now);
+    $uaHashSaved = (string)($_SESSION['_sess_ua_hash'] ?? '');
+    $uaHashCur = hash('sha256', (string)($_SERVER['HTTP_USER_AGENT'] ?? 'cli'));
+    if (($now - $last) > 7200 || ($uaHashSaved !== '' && PHP_SAPI !== 'cli' && !hash_equals($uaHashSaved, $uaHashCur))) {
+        $_SESSION = [];
+        return null;
+    }
+    $_SESSION['_sess_last_activity'] = $now;
+    if ($uaHashSaved === '') {
+        $_SESSION['_sess_ua_hash'] = $uaHashCur;
+    }
+    return $u;
 }
 
 function require_api_auth(?array $allowedRoles = null): array
