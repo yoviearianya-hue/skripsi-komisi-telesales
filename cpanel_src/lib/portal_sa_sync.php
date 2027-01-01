@@ -178,7 +178,7 @@ function sync_sales_active_from_portal_pool(PDO $pdo, string $poolGzPath, ?int $
     unset($pool);
 
     if (empty($records)) {
-        return ['ok' => false, 'added' => 0, 'updated' => 0, 'skipped' => $skipped, 'batch_id' => null, 'message' => 'Tidak ada transaksi staff ALFA WOLF SQUAD yang cocok di prospect_pool.json.gz.'];
+        return ['ok' => false, 'added' => 0, 'updated' => 0, 'skipped' => $skipped, 'batch_id' => null, 'message' => 'Tidak ada transaksi staff ALPHA WOLF SQUAD yang cocok di prospect_pool.json.gz.'];
     }
 
     // Hitung order_id existing untuk laporan added vs updated akurat

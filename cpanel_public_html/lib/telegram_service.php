@@ -76,7 +76,7 @@ function build_alfa_wolf_telegram_recap(PDO $pdo, string $periodMonth, string $w
     $lastSa = $saData['last_sa_upload_wib'] ?: 'Belum ada batch SA';
 
     $lines = [];
-    $lines[] = "🐺 <b>ALFA WOLF SQUAD — REKAP HARIAN &amp; MTD</b>";
+    $lines[] = "🐺 <b>ALPHA WOLF SQUAD — REKAP HARIAN &amp; MTD</b>";
     $lines[] = "🌐 Portal: <b>https://laporantelesalesoxygen.my.id</b>";
     $lines[] = "📅 Tanggal: <b>" . $esc($workDate) . "</b> | Periode: <b>" . $esc($periodMonth) . "</b>";
     $lines[] = "🕒 Update SA Terakhir: <b>" . $esc($lastSa) . " WIB</b>";

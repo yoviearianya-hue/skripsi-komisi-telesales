@@ -31,7 +31,7 @@ if ($secretGiven === '' || !hash_equals($secretExpected, $secretGiven)) {
 
 $action = strtolower(trim((string)($body['action'] ?? 'upsert_rows')));
 if ($action === 'ping') {
-    json_response(true, ['server_time_wib' => now_wib(), 'two_way_configured' => !empty($cfg['configured'])], 'Koneksi webhook ALFA WOLF SQUAD aktif.');
+    json_response(true, ['server_time_wib' => now_wib(), 'two_way_configured' => !empty($cfg['configured'])], 'Koneksi webhook ALPHA WOLF SQUAD aktif.');
 }
 
 $pdo = db_require();

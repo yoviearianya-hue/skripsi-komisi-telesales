@@ -1,6 +1,6 @@
 <?php
 /**
- * ALFA WOLF SQUAD — Command Center Telesales + Portal Terpadu laporantelesalesoxygen.my.id
+ * ALPHA WOLF SQUAD — Command Center Telesales + Portal Terpadu laporantelesalesoxygen.my.id
  * Entry point publik tunggal (1 Domain, 1 Database, 1 Sesi Login RBAC).
  */
 
@@ -77,7 +77,7 @@ $bootState = [
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>ALFA WOLF SQUAD — Command Center Telesales Oxygen.id</title>
+    <title>ALPHA WOLF SQUAD — Command Center Telesales Oxygen.id</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230B1324'/%3E%3Cpath d='M16 14L26 26H38L48 14L50 34L32 52L14 34Z' fill='%230EA5E9'/%3E%3Cpolygon points='24,33 29,31 27,36' fill='%23FBBF24'/%3E%3Cpolygon points='40,33 35,31 37,36' fill='%23FBBF24'/%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -180,8 +180,8 @@ $wolfIconVer = @filemtime(__DIR__ . '/assets/alfa-wolf-icon.png') ?: time();
 <div id="login-view" class="min-h-screen bg-[#05070B] flex items-center justify-center p-4 <?= $authUser ? 'hidden' : '' ?>">
     <div class="max-w-md w-full bg-white rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.65)] ring-1 ring-slate-800/70 overflow-hidden">
         <div class="bg-[radial-gradient(circle_at_50%_32%,#162030_0%,#06080C_60%,#030406_100%)] px-6 pt-5 pb-5 text-white text-center relative border-b border-sky-500/30">
-            <img src="assets/alfa-wolf-logo.png?v=<?= $wolfLogoVer ?>" alt="ALFA WOLF SQUAD — ALPHA PERFORMANCE" class="h-40 sm:h-44 w-auto mx-auto object-contain select-none">
-            <h1 class="text-2xl font-extrabold tracking-[0.12em] font-display text-white mt-1">ALFA WOLF SQUAD</h1>
+            <img src="assets/alfa-wolf-logo.png?v=<?= $wolfLogoVer ?>" alt="ALPHA WOLF SQUAD — ALPHA PERFORMANCE" class="h-40 sm:h-44 w-auto mx-auto object-contain select-none">
+            <h1 class="text-2xl font-extrabold tracking-[0.12em] font-display text-white mt-1">ALPHA WOLF SQUAD</h1>
             <div class="w-16 h-0.5 bg-gradient-to-r from-transparent via-sky-400 to-transparent mx-auto my-2.5"></div>
             <blockquote class="max-w-[330px] mx-auto px-3 py-2 border-l-2 border-r-2 border-sky-400/35 bg-white/[0.025] rounded-lg">
                 <p class="text-[11.5px] leading-relaxed font-medium italic text-slate-200">&ldquo;The price of being a sheep is boredom.<br>The price of being a wolf is loneliness.<br>Choose one or the other with great care.&rdquo;</p>
@@ -194,7 +194,7 @@ $wolfIconVer = @filemtime(__DIR__ . '/assets/alfa-wolf-icon.png') ?: time();
             <form id="login-form" class="space-y-4">
                 <div>
                     <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Username / ID Pengguna</label>
-                    <input id="login-username" type="text" autocomplete="username" required placeholder="Contoh: yovi atau askih" class="w-full h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500">
+                    <input id="login-username" type="text" autocomplete="username" required placeholder="Input User ID kalian" class="w-full h-[44px] px-3.5 rounded-xl border border-slate-300 text-sm focus:ring-2 focus:ring-sky-500 focus:border-sky-500">
                 </div>
                 <div>
                     <label class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">Password</label>
@@ -227,9 +227,9 @@ $wolfIconVer = @filemtime(__DIR__ . '/assets/alfa-wolf-icon.png') ?: time();
     <!-- SIDEBAR NAVY GELAP (#0B1324) -->
     <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-50 w-72 bg-[#0B1324] text-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0">
         <div class="px-5 py-5 border-b border-slate-800/80 flex items-center gap-3">
-            <img src="assets/alfa-wolf-icon.png?v=<?= $wolfIconVer ?>" alt="ALFA WOLF SQUAD" class="w-10 h-10 rounded-xl object-cover border border-slate-600/70 shadow-md shrink-0">
+            <img src="assets/alfa-wolf-icon.png?v=<?= $wolfIconVer ?>" alt="ALPHA WOLF SQUAD" class="w-10 h-10 rounded-xl object-cover border border-slate-600/70 shadow-md shrink-0">
             <div class="min-w-0">
-                <div class="text-sm font-extrabold text-white tracking-wide font-display truncate">ALFA WOLF SQUAD</div>
+                <div class="text-sm font-extrabold text-white tracking-wide font-display truncate">ALPHA WOLF SQUAD</div>
                 <div class="text-[11px] text-sky-400 font-semibold truncate">Command Center Oxygen.id</div>
             </div>
         </div>
@@ -463,7 +463,7 @@ $wolfIconVer = @filemtime(__DIR__ . '/assets/alfa-wolf-icon.png') ?: time();
         <div class="flex items-center justify-between border-b border-slate-200 pb-3">
             <div>
                 <h3 id="user-modal-title" class="text-lg font-bold text-slate-900 font-display">Tambah Akun Baru</h3>
-                <p id="user-modal-sub" class="text-xs text-slate-500">Buat akun Admin atau Staff/Agent untuk login Command Center ALFA WOLF SQUAD.</p>
+                <p id="user-modal-sub" class="text-xs text-slate-500">Buat akun Admin atau Staff/Agent untuk login Command Center ALPHA WOLF SQUAD.</p>
             </div>
             <button type="button" onclick="window.__closeModal('user-form-modal')" class="text-slate-400 hover:text-slate-700 font-bold text-xl">&times;</button>
         </div>

@@ -1,4 +1,4 @@
-/* ALFA WOLF SQUAD — Command Center Frontend (Zero localStorage/alert/confirm; Pure PHP+MySQL API) */
+/* ALPHA WOLF SQUAD — Command Center Frontend (Zero localStorage/alert/confirm; Pure PHP+MySQL API) */
 (function () {
     'use strict';
 
@@ -2425,7 +2425,7 @@
 
     function showCredentialsModal(username, fullName, role, password, modeLabel) {
         const txt = [
-            `ALFA WOLF SQUAD — Kredensial Login (${modeLabel})`,
+            `ALPHA WOLF SQUAD — Kredensial Login (${modeLabel})`,
             `URL      : ${window.location.origin}/`,
             `Nama     : ${fullName || username}`,
             `Role     : ${String(role || '').toUpperCase()}`,

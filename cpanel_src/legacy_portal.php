@@ -1901,7 +1901,7 @@ $authUser = $_SESSION['auth_user'] ?? null;
         </div>
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap;">
             <?php if (!empty($authUser['can_access_command_center'])): ?>
-                <a href="index.php" class="btn" style="background:#0b1324; border:1px solid #38bdf8;">🐺 Command Center ALFA WOLF</a>
+                <a href="index.php" class="btn" style="background:#0b1324; border:1px solid #38bdf8;">🐺 Command Center ALPHA WOLF</a>
             <?php endif; ?>
             <?php if ($isAdmin): ?>
                 <form method="get" style="margin:0; display:flex; gap:6px; align-items:center;">
