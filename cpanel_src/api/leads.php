@@ -132,7 +132,7 @@ function build_leads_query(array $u, array $qParams, bool $hasTms, bool $include
         $bind[':tms_st'] = $tmsFilter;
     }
     if ($search !== '') {
-        $where[] = '(q.customer_name LIKE :q1 OR q.phone_normalized LIKE :q2 OR q.alamat_lengkap LIKE :q3 OR COALESCE(q.coords, "") LIKE :q4 OR COALESCE(q.notes, "") LIKE :q5 OR q.lead_code LIKE :q6)';
+        $where[] = "(q.customer_name LIKE :q1 OR q.phone_normalized LIKE :q2 OR q.alamat_lengkap LIKE :q3 OR COALESCE(q.coords, '') LIKE :q4 OR COALESCE(q.notes, '') LIKE :q5 OR q.lead_code LIKE :q6)";
         $like = '%' . $search . '%';
         for ($i = 1; $i <= 6; $i++) {
             $bind[":q{$i}"] = $like;
@@ -268,19 +268,27 @@ if ($method === 'GET') {
     $st->execute($bind);
     $rows = $st->fetchAll();
 
-    // Hitung summary tanpa filter tms_status agar chip KPI Sudah/Belum TMS tetap informatif
+    // Hitung summary dengan agregasi GROUP BY ringan (tanpa menarik ulang ribuan baris q.*)
     $summary = ['total' => count($rows), 'sudah_tms' => 0, 'belum_tms' => 0];
     if ($hasTms) {
         [$sumSql, $sumBind] = build_leads_query($u, $_GET, $hasTms, false);
-        $stSum = $pdo->prepare($sumSql);
-        $stSum->execute($sumBind);
-        $allScope = $stSum->fetchAll();
-        $summary['total'] = count($allScope);
-        foreach ($allScope as $sr) {
-            if (($sr['tms_status'] ?? 'Belum Input') === 'Sudah Input') {
-                $summary['sudah_tms']++;
-            } else {
-                $summary['belum_tms']++;
+        // Ubah proyeksi SELECT q.* ... ORDER BY ... menjadi GROUP BY ringan
+        $fromPos = strpos($sumSql, 'FROM qiscus_leads q');
+        $ordPos = strrpos($sumSql, 'ORDER BY');
+        if ($fromPos !== false && $ordPos !== false) {
+            $midClause = substr($sumSql, $fromPos, $ordPos - $fromPos);
+            $aggSql = "SELECT COALESCE(q.tms_status, 'Belum Input') AS tms_st, COUNT(*) AS cnt {$midClause} GROUP BY COALESCE(q.tms_status, 'Belum Input')";
+            $stSum = $pdo->prepare($aggSql);
+            $stSum->execute($sumBind);
+            $summary['total'] = 0;
+            foreach ($stSum->fetchAll() as $sr) {
+                $cnt = (int)$sr['cnt'];
+                $summary['total'] += $cnt;
+                if ($sr['tms_st'] === 'Sudah Input') {
+                    $summary['sudah_tms'] += $cnt;
+                } else {
+                    $summary['belum_tms'] += $cnt;
+                }
             }
         }
     } else {

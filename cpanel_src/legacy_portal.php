@@ -2841,6 +2841,7 @@ $authUser = $_SESSION['auth_user'] ?? null;
         <p style="font-size:0.82rem; color:#475569; margin-top:-4px; margin-bottom:10px;">
             <b>Leader:</b> Min 140 SA Tim &amp; Rev FP &ge; Rp 35jt (Tier 1: 4% | Tier 2 &ge; 37,5jt: 5% | Tier 3 &ge; 45jt: 6% | Tier 4 &ge; 55jt: 8%).
             <b>Agent:</b> Min 15 SA &amp; Rev FP &ge; Rp 3,75jt (Tier 1: 25% | Tier 2 &ge; 4,5jt: 30% | Tier 3 &ge; 5,5jt: 35%) + Bonus Yearly Rp 200.000/subs.
+            <br><b>Rumus Paket Yearly (Tahunan):</b> Revenue bulanan = <code>(Amount &divide; 1,11) &divide; 12 bulan</code> sebelum dikali persentase tiering.
         </p>
         <div class="table-wrap">
             <table>

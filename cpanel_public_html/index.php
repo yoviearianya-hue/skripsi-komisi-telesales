@@ -78,6 +78,7 @@ $bootState = [
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>ALFA WOLF SQUAD — Command Center Telesales Oxygen.id</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%230B1324'/%3E%3Cpath d='M16 14L26 26H38L48 14L50 34L32 52L14 34Z' fill='%230EA5E9'/%3E%3Cpolygon points='24,33 29,31 27,36' fill='%23FBBF24'/%3E%3Cpolygon points='40,33 35,31 37,36' fill='%23FBBF24'/%3E%3C/svg%3E">
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" rel="stylesheet">

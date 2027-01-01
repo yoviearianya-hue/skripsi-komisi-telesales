@@ -130,8 +130,20 @@ if ($action === 'demo_switch') {
         'auth_source'               => 'demo_local',
     ];
     $_SESSION['auth_user'] = $uSess;
-    $att = ($role === 'staff') ? record_staff_attendance_on_login($pdo, (int)$row['id']) : null;
-    json_response(true, ['user' => $uSess, 'attendance_today' => $att, 'csrf_token' => get_csrf_token()], 'Demo switch aktif.');
+    $clientDev = is_array($body['client_device'] ?? null) ? $body['client_device'] : [];
+    $devCheck = detect_device_is_desktop($clientDev);
+    $att = null;
+    if ($role === 'staff' && $devCheck['is_desktop']) {
+        $att = record_staff_attendance_on_login($pdo, (int)$row['id']);
+    }
+    json_response(true, [
+        'user'                      => $uSess,
+        'attendance_today'          => $att,
+        'attendance_blocked_device' => ($role === 'staff' && !$devCheck['is_desktop']),
+        'attendance_block_reason'   => ($role === 'staff' && !$devCheck['is_desktop']) ? $devCheck['reason'] : '',
+        'device_check'              => $devCheck,
+        'csrf_token'                => get_csrf_token(),
+    ], 'Demo switch aktif.');
 }
 
 // Default: action === 'login'
@@ -148,8 +160,9 @@ if (!$okU || !$okP) {
     json_response(false, null, $okU ? $msgP : $msgU, ['waf' => 'blocked'], 403);
 }
 
+$clientDevice = is_array($body['client_device'] ?? null) ? $body['client_device'] : [];
 $pdo = db_conn();
-$res = authenticate_unified($rawUser, $rawPass, $pdo, $paths);
+$res = authenticate_unified($rawUser, $rawPass, $pdo, $paths, $clientDevice);
 if (!$res['user']) {
     list($fails, $kenaLock) = rate_limit_fail($paths['rate_limit'], $paths['audit_log'], $rawUser);
     $msg = $kenaLock
@@ -166,7 +179,10 @@ $_SESSION['auth_user'] = $res['user'];
 $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
 
 json_response(true, [
-    'user'             => $res['user'],
-    'attendance_today' => $res['attendance'],
-    'csrf_token'       => $_SESSION['csrf_token'],
+    'user'                      => $res['user'],
+    'attendance_today'          => $res['attendance'],
+    'attendance_blocked_device' => !empty($res['att_blocked']),
+    'attendance_block_reason'   => (string)($res['att_block_reason'] ?? ''),
+    'device_check'              => $res['device_check'] ?? null,
+    'csrf_token'                => $_SESSION['csrf_token'],
 ], 'Login berhasil.');

@@ -1185,9 +1185,12 @@ def get_mtd_so_data(
 
 
 def normalisasi_rev_fp_row(
-    tipe_paket: object, service_price: object, amount: object = 0.0
+    tipe_paket: object, service_price: object, amount: object = 0.0, ppn_factor: float = 1.11
 ) -> float:
-    """Menghitung Revenue First Payment bulanan (Excl. PPn 11%) sesuai sheet `WS Insentif FP`."""
+    """Menghitung Revenue First Payment bulanan (Excl. PPn 11%).
+    Paket Yearly: WAJIB dibagi (1 + PPN) lalu dibagi 12 bulan sebelum dikali tiering.
+    """
+    div = float(ppn_factor) if ppn_factor and ppn_factor > 0 else 1.11
     tp = str(tipe_paket or "").strip().upper()
     try:
         sp = float(service_price) if pd.notna(service_price) else 0.0
@@ -1199,22 +1202,20 @@ def normalisasi_rev_fp_row(
         amt = 0.0
 
     if tp in ("3 MONTHLY", "3MONTHLY"):
-        if sp > 0.0:
-            return sp / 3.0
-        return (amt / 1.11) / 3.0 if amt > 0.0 else 0.0
-    if tp == "SEMESTERLY":
-        if sp > 0.0:
-            return sp / 6.0
-        return (amt / 1.11) / 6.0 if amt > 0.0 else 0.0
-    if tp == "YEARLY":
-        if sp > 0.0 and (amt <= 0.0 or sp <= amt * 0.5):
-            return sp
         if amt > 0.0:
-            return (amt / 1.11) / 12.0
-        return sp / 12.0 if sp > 0.0 else 0.0
+            return (amt / div) / 3.0
+        return sp / 3.0 if sp > 0.0 else 0.0
+    if tp == "SEMESTERLY":
+        if amt > 0.0:
+            return (amt / div) / 6.0
+        return sp / 6.0 if sp > 0.0 else 0.0
+    if tp == "YEARLY":
+        if amt > 0.0:
+            return (amt / div) / 12.0
+        return (sp / div) / 12.0 if sp > 0.0 else 0.0
     if sp > 0.0:
         return sp
-    return amt / 1.11 if amt > 0.0 else 0.0
+    return amt / div if amt > 0.0 else 0.0
 
 
 def hitung_komisi_agen_resmi(

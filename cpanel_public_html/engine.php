@@ -1693,40 +1693,39 @@ function apakah_status_aktif_sa(?string $statusWo): bool
 }
 
 /**
- * Menormalkan Revenue First Payment bulanan (sebelum PPn 11%) sesuai WS Insentif FP:
- * - Monthly    : Service Price (atau Amount / 1.11)
- * - 3 Monthly  : Service Price / 3 (atau (Amount / 1.11) / 3)
- * - Semesterly : Service Price / 6 (atau (Amount / 1.11) / 6)
- * - Yearly     : Service Price bulanan jika tersedia (<= 50% Amount), selain itu (Amount / 1.11) / 12
+ * Menormalkan Revenue First Payment bulanan (sebelum PPn) sesuai aturan resmi Portal Leader:
+ * - Monthly    : Service Price (atau Amount / ppnFactor)
+ * - 3 Monthly  : (Amount / ppnFactor) / 3  (atau Service Price / 3 bila Amount kosong)
+ * - Semesterly : (Amount / ppnFactor) / 6  (atau Service Price / 6 bila Amount kosong)
+ * - Yearly     : SELALU dikurangi PPN (default 11%, dibagi 1.11) lalu dibagi 12 bulan sebelum dikali tiering!
  */
-function normalisasi_rev_fp_row(string $tipePaket, float $servicePrice, float $amount = 0.0): float
+function normalisasi_rev_fp_row(string $tipePaket, float $servicePrice, float $amount = 0.0, float $ppnFactor = 1.11): float
 {
+    $div = $ppnFactor > 0.0 ? $ppnFactor : 1.11;
     $tp = u_upper(trim($tipePaket));
     if ($tp === '3 MONTHLY' || $tp === '3MONTHLY') {
-        if ($servicePrice > 0.0) {
-            return $servicePrice / 3.0;
+        if ($amount > 0.0) {
+            return ($amount / $div) / 3.0;
         }
-        return $amount > 0.0 ? ($amount / 1.11) / 3.0 : 0.0;
+        return $servicePrice > 0.0 ? ($servicePrice / 3.0) : 0.0;
     }
     if ($tp === 'SEMESTERLY') {
-        if ($servicePrice > 0.0) {
-            return $servicePrice / 6.0;
+        if ($amount > 0.0) {
+            return ($amount / $div) / 6.0;
         }
-        return $amount > 0.0 ? ($amount / 1.11) / 6.0 : 0.0;
+        return $servicePrice > 0.0 ? ($servicePrice / 6.0) : 0.0;
     }
     if ($tp === 'YEARLY') {
-        if ($servicePrice > 0.0 && ($amount <= 0.0 || $servicePrice <= $amount * 0.5)) {
-            return $servicePrice;
-        }
+        // Paket Tahunan: Wajib dibagi (1 + PPN), lalu dibagi 12 bulan, baru dikalikan persentase tiering
         if ($amount > 0.0) {
-            return ($amount / 1.11) / 12.0;
+            return ($amount / $div) / 12.0;
         }
-        return $servicePrice > 0.0 ? $servicePrice / 12.0 : 0.0;
+        return $servicePrice > 0.0 ? ($servicePrice / $div) / 12.0 : 0.0;
     }
     if ($servicePrice > 0.0) {
         return $servicePrice;
     }
-    return $amount > 0.0 ? ($amount / 1.11) : 0.0;
+    return $amount > 0.0 ? ($amount / $div) : 0.0;
 }
 
 /**

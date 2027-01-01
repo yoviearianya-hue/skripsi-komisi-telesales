@@ -83,14 +83,15 @@ foreach ($leads as $l) {
 
 $saByPhone = [];
 if (!empty($phonesToCheck)) {
-    $phoneList = array_keys($phonesToCheck);
-    $phMarks = implode(',', array_fill(0, count($phoneList), '?'));
-    $stSa = $pdo->prepare("SELECT * FROM sales_active WHERE phone_normalized IN ({$phMarks}) ORDER BY updated_at DESC");
-    $stSa->execute($phoneList);
-    foreach ($stSa->fetchAll() as $sa) {
-        $p = (string)$sa['phone_normalized'];
-        if (!isset($saByPhone[$p])) {
-            $saByPhone[$p] = $sa;
+    foreach (array_chunk(array_keys($phonesToCheck), 500) as $phoneChunk) {
+        $phMarks = implode(',', array_fill(0, count($phoneChunk), '?'));
+        $stSa = $pdo->prepare("SELECT * FROM sales_active WHERE phone_normalized IN ({$phMarks}) ORDER BY updated_at DESC");
+        $stSa->execute($phoneChunk);
+        foreach ($stSa->fetchAll() as $sa) {
+            $p = (string)$sa['phone_normalized'];
+            if (!isset($saByPhone[$p])) {
+                $saByPhone[$p] = $sa;
+            }
         }
     }
 }

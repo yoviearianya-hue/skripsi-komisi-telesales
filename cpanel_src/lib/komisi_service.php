@@ -215,8 +215,9 @@ function hitung_rekap_sa_komisi(PDO $pdo, array $params): array
 
             // Hitung Net exc PPN bila gross tersedia, atau pakai net_amount tersimpan
             $netBase = ($gross > 0.0 && $ppnFactor > 0.0) ? ($gross / $ppnFactor) : $net;
-            // Selaraskan dengan normalisasi_rev_fp_row: 3 Monthly (/3), Semesterly (/6), Yearly (/12)
-            $revFpRow = normalisasi_rev_fp_row($tpRaw, $netBase, $gross > 0.0 ? $gross : ($netBase * $ppnFactor));
+            // Selaraskan dengan normalisasi_rev_fp_row (dinamis mengikuti ppn_percent di commission_configs):
+            // 3 Monthly (/ppn/3), Semesterly (/ppn/6), Yearly (/ppn/12) sebelum dikali tiering!
+            $revFpRow = normalisasi_rev_fp_row($tpRaw, $netBase, $gross > 0.0 ? $gross : ($netBase * $ppnFactor), $ppnFactor);
 
             $agg[$aid]['sa_count']++;
             $agg[$aid]['gross_total'] += ($gross > 0.0 ? $gross : round($netBase * $ppnFactor, 2));

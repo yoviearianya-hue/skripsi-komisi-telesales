@@ -58,6 +58,25 @@
             .replace(/'/g, '&#39;');
     }
 
+    function collectClientDeviceInfo() {
+        const ua = navigator.userAgent || '';
+        const touchPts = Number(navigator.maxTouchPoints || 0);
+        const screenMin = Math.min(Number(window.screen ? window.screen.width : 0), Number(window.screen ? window.screen.height : 0));
+        const pointerCoarse = Boolean(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+        const uaDataMobile = Boolean(navigator.userAgentData && navigator.userAgentData.mobile);
+        const platform = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+        const isIpadSpoof = touchPts > 1 && (/mac/i.test(platform) || /Macintosh/i.test(ua));
+        const isMobileUa = /(android|iphone|ipad|ipod|blackberry|bb10|iemobile|opera mini|opera mobi|windows phone|webos|silk|kindle|playbook|mobile|tablet|harmonyos|kaios|mobi)/i.test(ua);
+        return {
+            ua_data_mobile: uaDataMobile,
+            pointer_coarse: pointerCoarse,
+            max_touch_points: touchPts,
+            screen_min: screenMin,
+            platform: platform,
+            is_mobile_or_tablet: Boolean(uaDataMobile || isMobileUa || isIpadSpoof || (pointerCoarse && touchPts > 0 && screenMin > 0 && screenMin < 768)),
+        };
+    }
+
     function fmtRp(n) {
         return 'Rp ' + Math.round(Number(n || 0)).toLocaleString('id-ID');
     }
@@ -505,22 +524,36 @@
             return 'bg-slate-100 text-slate-600';
         };
 
+        const clientDev = collectClientDeviceInfo();
+        const isDesktopUi = !clientDev.is_mobile_or_tablet && (!d.device_check || d.device_check.is_desktop !== false);
+
         root.innerHTML = `
             <div class="bg-slate-900 text-slate-100 rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4">
                 <div>
-                    <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Aturan Jam Kerja Resmi (WIB)</div>
+                    <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Aturan Jam Kerja &amp; Perangkat Resmi (WIB)</div>
                     <div class="text-sm font-semibold mt-1">
                         Senin&ndash;Jumat: <b>08:30&ndash;17:30 WIB</b> &bull;
                         Sabtu: <b>08:30&ndash;15:00 WIB</b> &bull;
                         Minggu mengikuti jam kerja Sabtu: <b>08:30&ndash;15:00 WIB</b>
                     </div>
-                    <div class="text-xs text-slate-400 mt-1">Login Staff lewat 08:30 WIB otomatis tercatat <b>Terlambat</b>; selain itu <b>Hadir</b>.</div>
+                    <div class="text-xs text-slate-400 mt-1">
+                        Login Staff lewat 08:30 WIB otomatis tercatat <b>Terlambat</b>; selain itu <b>Hadir</b>.
+                        Dashboard bisa dibuka di <b>semua perangkat</b>, namun <b>absensi HANYA berlaku melalui Laptop / PC</b>.
+                    </div>
                 </div>
                 <div class="flex flex-wrap items-center gap-2">
                     <span class="px-3 py-1.5 rounded-xl bg-sky-500/20 border border-sky-400/30 text-sky-300 text-xs font-bold">Jadwal Hari Terpilih: ${esc(d.schedule_today)}</span>
+                    ${!isAdm ? `<button id="att-self-checkin-btn" type="button" class="px-3.5 py-1.5 rounded-xl ${isDesktopUi ? 'bg-emerald-500 hover:bg-emerald-400 text-slate-950' : 'bg-slate-700 text-slate-300 cursor-not-allowed'} text-xs font-extrabold transition">Catat Absensi Hari Ini (PC/Laptop)</button>` : ''}
                     ${isAdm ? `<button id="att-open-users-btn" type="button" class="px-3.5 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-extrabold transition">Kelola Akun &amp; Password</button>` : ''}
                 </div>
             </div>
+
+            ${!isDesktopUi ? `
+                <div class="bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl px-4 py-3 text-xs font-semibold flex items-center gap-2">
+                    <span class="font-extrabold">Perhatian Perangkat:</span>
+                    <span>Anda membuka dari HP/Tablet. Seluruh menu kerja tetap bisa diakses, tetapi <b>absensi hanya dapat dilakukan melalui Laptop / PC</b>.</span>
+                </div>
+            ` : ''}
 
             <div class="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-end gap-3">
                 <div>
@@ -595,6 +628,24 @@
         });
         const btnOpenUsers = document.getElementById('att-open-users-btn');
         if (btnOpenUsers) btnOpenUsers.addEventListener('click', () => setActivePage('users'));
+        const btnSelfCheckin = document.getElementById('att-self-checkin-btn');
+        if (btnSelfCheckin) {
+            btnSelfCheckin.addEventListener('click', async () => {
+                btnSelfCheckin.disabled = true;
+                try {
+                    const r = await api('api/attendance.php', {
+                        method: 'POST',
+                        body: JSON.stringify({ action: 'checkin_self', client_device: collectClientDeviceInfo() }),
+                    });
+                    toast(r.message || 'Absensi hari ini tercatat!', 'success');
+                    renderCurrentPage();
+                } catch (err) {
+                    toast(err.message, 'warning');
+                } finally {
+                    btnSelfCheckin.disabled = false;
+                }
+            });
+        }
         document.querySelectorAll('.att-edit-btn').forEach((btn) => {
             btn.addEventListener('click', () => {
                 document.getElementById('att-edit-uid').value = btn.dataset.uid;
@@ -1029,8 +1080,14 @@
 
     /* ==================== 4. PROGRES & REMARKS ==================== */
     async function renderProgres(root) {
-        const res = await api(`api/progres.php?${periodQueryParams()}`);
+        const isAdm = state.user.role === 'admin';
+        const rekapMonth = state.filters.rekapMonth || 'all';
+        const [res, rkRes] = await Promise.all([
+            api(`api/progres.php?${periodQueryParams()}`),
+            api(`api/rekap_remarks.php?period_month=${encodeURIComponent(rekapMonth)}`).catch(() => ({ data: { rows: [], totals: {}, available_months: [], scope: isAdm ? 'all_staff' : 'self_only', last_synced_wib: null, source_url: '' } })),
+        ]);
         const d = res.data;
+        const rk = rkRes.data || {};
         const b = d.bottlenecks;
         const cols = d.remarks_columns;
 
@@ -1124,8 +1181,121 @@
                     </table>
                 </div>
             </div>
+
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <div class="font-bold text-sm text-slate-900 font-display flex flex-wrap items-center gap-2">
+                            <span>Laporan Resmi: REKAP REMARKS 1 BULAN (GSheet gid=972519136)</span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${rk.scope === 'all_staff' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">
+                                ${rk.scope === 'all_staff' ? 'Admin: Semua Staff' : 'Staff: Data Anda Sendiri'}
+                            </span>
+                        </div>
+                        <div class="text-[11px] text-slate-500 mt-0.5">
+                            Sync terakhir: <b>${esc(rk.last_synced_wib || 'Belum disinkronkan')}</b>
+                            ${rk.source_url ? ` &bull; <a href="${esc(rk.source_url)}" target="_blank" rel="noopener" class="text-sky-700 font-semibold hover:underline">Buka Tab Sheet &nearr;</a>` : ''}
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <select id="rk-month-filter" class="h-[36px] px-3 rounded-xl border border-slate-300 text-xs font-semibold bg-white">
+                            <option value="all" ${rekapMonth === 'all' ? 'selected' : ''}>Semua Bulan (${(rk.available_months || []).length})</option>
+                            ${(rk.available_months || []).map((m) => `<option value="${esc(m)}" ${rekapMonth === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
+                        </select>
+                        ${isAdm ? `<button id="rk-sync-btn" type="button" class="h-[36px] px-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold">Sync Rekap Remarks</button>` : ''}
+                    </div>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-[11px] text-center">
+                        <thead class="bg-slate-900 text-slate-100 uppercase">
+                            <tr>
+                                <th class="px-3 py-2.5 text-left sticky left-0 bg-slate-900">Bulan</th>
+                                <th class="px-3 py-2.5 text-left">Agent</th>
+                                <th class="px-2 py-2.5">NBP</th>
+                                <th class="px-2 py-2.5">COVER</th>
+                                <th class="px-2 py-2.5">UNCOV</th>
+                                <th class="px-2 py-2.5">ACTIVE</th>
+                                <th class="px-2 py-2.5">THINK</th>
+                                <th class="px-2 py-2.5">PAID</th>
+                                <th class="px-2 py-2.5">NOT INT</th>
+                                <th class="px-2 py-2.5">ALREADY</th>
+                                <th class="px-2 py-2.5">CMPLNT</th>
+                                <th class="px-2 py-2.5">REFUND</th>
+                                <th class="px-2 py-2.5">CANCEL</th>
+                                <th class="px-2 py-2.5">(KOSONG)</th>
+                                <th class="px-2.5 py-2.5 bg-sky-900">TOTAL</th>
+                                <th class="px-2.5 py-2.5">% RMK</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-200">
+                            ${(rk.rows || []).length ? (rk.rows || []).map((r) => `
+                                <tr class="hover:bg-slate-50">
+                                    <td class="px-3 py-2 text-left font-mono font-semibold sticky left-0 bg-white">${esc(r.period_month)}</td>
+                                    <td class="px-3 py-2 text-left font-bold text-slate-900 whitespace-nowrap">${esc(r.agent_name_raw)}</td>
+                                    <td class="px-2 py-2">${r.nbp}</td>
+                                    <td class="px-2 py-2">${r.cover}</td>
+                                    <td class="px-2 py-2">${r.uncoverage}</td>
+                                    <td class="px-2 py-2">${r.active}</td>
+                                    <td class="px-2 py-2">${r.thinking}</td>
+                                    <td class="px-2 py-2">${r.paid}</td>
+                                    <td class="px-2 py-2">${r.not_interest}</td>
+                                    <td class="px-2 py-2">${r.already_active}</td>
+                                    <td class="px-2 py-2">${r.complaint}</td>
+                                    <td class="px-2 py-2">${r.refund}</td>
+                                    <td class="px-2 py-2">${r.cancel_cnt}</td>
+                                    <td class="px-2 py-2">${r.kosong}</td>
+                                    <td class="px-2.5 py-2 font-extrabold text-sky-700 bg-sky-50">${r.total}</td>
+                                    <td class="px-2.5 py-2 font-semibold">${esc(r.pct_remarks)}</td>
+                                </tr>
+                            `).join('') : `<tr><td colspan="16" class="px-4 py-8 text-center text-slate-500">${isAdm ? 'Belum ada data Rekap Remarks. Klik tombol "Sync Rekap Remarks" di atas untuk menarik dari Google Sheet.' : 'Belum ada data Rekap Remarks untuk akun Anda pada periode ini.'}</td></tr>`}
+                            ${(rk.rows || []).length ? `
+                                <tr class="bg-slate-100 font-extrabold text-slate-900">
+                                    <td colspan="2" class="px-3 py-2.5 text-left sticky left-0 bg-slate-100">TOTAL ${rk.scope === 'all_staff' ? 'SEMUA STAFF' : 'PRIBADI'}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.nbp || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.cover || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.uncoverage || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.active || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.thinking || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.paid || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.not_interest || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.already_active || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.complaint || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.refund || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.cancel_cnt || 0}</td>
+                                    <td class="px-2 py-2.5">${rk.totals.kosong || 0}</td>
+                                    <td class="px-2.5 py-2.5 text-sky-900 bg-sky-100">${rk.totals.total || 0}</td>
+                                    <td class="px-2.5 py-2.5">-</td>
+                                </tr>
+                            ` : ''}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
         `;
         bindFilterBar(() => renderCurrentPage());
+        const rkSel = document.getElementById('rk-month-filter');
+        if (rkSel) {
+            rkSel.addEventListener('change', (e) => {
+                state.filters.rekapMonth = e.target.value;
+                renderCurrentPage();
+            });
+        }
+        const rkBtn = document.getElementById('rk-sync-btn');
+        if (rkBtn) {
+            rkBtn.addEventListener('click', async () => {
+                rkBtn.disabled = true;
+                rkBtn.textContent = 'Menarik GSheet...';
+                try {
+                    const r = await api('api/rekap_remarks.php', { method: 'POST', body: JSON.stringify({ action: 'sync' }) });
+                    toast(r.message || 'Rekap Remarks berhasil disinkronkan.', 'success');
+                    renderCurrentPage();
+                } catch (err) {
+                    toast(err.message, 'error');
+                } finally {
+                    rkBtn.disabled = false;
+                    rkBtn.textContent = 'Sync Rekap Remarks';
+                }
+            });
+        }
     }
 
     /* ==================== 5. SA & KOMISI ==================== */
@@ -2517,6 +2687,7 @@
                             username: document.getElementById('login-username').value.trim(),
                             password: pwEl.value,
                             csrf_token: state.csrf,
+                            client_device: collectClientDeviceInfo(),
                         }),
                     });
                     pwEl.value = '';
@@ -2530,6 +2701,8 @@
                     setActivePage('overview');
                     if (res.data.attendance_today) {
                         toast(`Absensi otomatis: ${res.data.attendance_today.status} (${res.data.attendance_today.schedule_label})`, 'success');
+                    } else if (res.data.attendance_blocked_device) {
+                        toast(res.data.attendance_block_reason || 'Login berhasil dari HP/Tablet. Absensi hanya berlaku melalui Laptop / PC.', 'warning');
                     }
                 } catch (err) {
                     errBox.textContent = err.message;

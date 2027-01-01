@@ -139,7 +139,7 @@ function check_and_bind_leader_device(
         waf_log_event($auditLogFile, 'DUAL-LOGIN-WAJIB-LAPOR', $u, "BLOKIR ({$leaderScope}): {$reasonTxt}");
         return [
             false,
-            "AKSESS DITOLAK — KUNCI 1 PERANGKAT & IP AKTIF. Akun Leader '{$u}' terkunci pada IP {$lockedIp}. "
+            "AKSES DITOLAK — KUNCI 1 PERANGKAT & IP AKTIF. Akun Leader '{$u}' terkunci pada IP {$lockedIp}. "
             . "Deteksi: {$reasonTxt}. Silakan lapor ke Super Admin untuk reset kunci perangkat.",
         ];
     }
@@ -150,6 +150,82 @@ function check_and_bind_leader_device(
     $locks[$u] = $rec;
     @file_put_contents($locksFile, json_encode($locks, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE), LOCK_EX);
     return [true, ''];
+}
+
+/**
+ * Deteksi apakah perangkat yang melakukan request adalah Laptop / PC (Desktop) vs HP / Tablet.
+ * Catatan: Dashboard boleh dibuka dari semua perangkat, tetapi ABSENSI hanya boleh dari Laptop / PC.
+ * Menggabungkan:
+ *  1) Header Client Hint (`Sec-CH-UA-Mobile`)
+ *  2) Header `User-Agent`
+ *  3) Sinyal client JS (`client_device` opsional: pointer coarse / maxTouchPoints / screen_min / iPadOS Mac spoof)
+ *
+ * @param array<string,mixed> $clientDevice
+ * @return array{is_desktop:bool,device_type:string,reason:string}
+ */
+function detect_device_is_desktop(array $clientDevice = []): array
+{
+    $ua = (string)($_SERVER['HTTP_USER_AGENT'] ?? '');
+    $chMobile = trim((string)($_SERVER['HTTP_SEC_CH_UA_MOBILE'] ?? ''));
+
+    // 1. Client Hint resmi browser Chromium
+    if ($chMobile === '?1') {
+        return [
+            'is_desktop'  => false,
+            'device_type' => 'Mobile/Tablet',
+            'reason'      => 'Absensi hanya dapat dilakukan melalui Laptop / PC (terdeteksi header perangkat mobile).',
+        ];
+    }
+
+    // 2. Pola User-Agent HP / Tablet
+    $mobileRegex = '/(android|iphone|ipad|ipod|blackberry|bb10|iemobile|opera mini|opera mobi|windows phone|webos|silk|kindle|playbook|mobile|tablet|harmonyos|kaios|symbian|fennec|maemo|palm|meego|ucbrowser|mobi)/i';
+    if ($ua !== '' && preg_match($mobileRegex, $ua)) {
+        $label = preg_match('/(ipad|tablet|playbook|silk|kindle)/i', $ua) ? 'Tablet' : 'HP / Mobile';
+        return [
+            'is_desktop'  => false,
+            'device_type' => $label,
+            'reason'      => "Absensi hanya dapat dilakukan melalui Laptop / PC (terdeteksi {$label}).",
+        ];
+    }
+
+    // 3. Sinyal client JS (menangkap iPadOS Safari mode Desktop & Android "Situs Desktop")
+    if (!empty($clientDevice)) {
+        $jsMobile = !empty($clientDevice['ua_data_mobile']) || !empty($clientDevice['is_mobile_or_tablet']);
+        $touchPts = (int)($clientDevice['max_touch_points'] ?? 0);
+        $screenMin = (int)($clientDevice['screen_min'] ?? 0);
+        $coarse = !empty($clientDevice['pointer_coarse']);
+        $platform = strtolower((string)($clientDevice['platform'] ?? ''));
+
+        if ($jsMobile) {
+            return [
+                'is_desktop'  => false,
+                'device_type' => 'Mobile/Tablet',
+                'reason'      => 'Absensi hanya dapat dilakukan melalui Laptop / PC (terdeteksi perangkat mobile/tablet).',
+            ];
+        }
+        // iPadOS 13+ menyamar sebagai Macintosh tetapi memiliki multi-touch (>1 titik sentuh)
+        if ($touchPts > 1 && (str_contains($platform, 'mac') || preg_match('/Macintosh/i', $ua))) {
+            return [
+                'is_desktop'  => false,
+                'device_type' => 'Tablet (iPad)',
+                'reason'      => 'Absensi hanya dapat dilakukan melalui Laptop / PC (terdeteksi iPad / Tablet).',
+            ];
+        }
+        // Ponsel/Tablet kecil yang mengaktifkan mode "Situs Desktop"
+        if ($coarse && $touchPts > 0 && $screenMin > 0 && $screenMin < 768) {
+            return [
+                'is_desktop'  => false,
+                'device_type' => 'Mobile/Tablet',
+                'reason'      => 'Absensi hanya dapat dilakukan melalui Laptop / PC (layar sentuh berukuran mobile/tablet).',
+            ];
+        }
+    }
+
+    return [
+        'is_desktop'  => true,
+        'device_type' => 'Laptop/PC',
+        'reason'      => '',
+    ];
 }
 
 /** Jadwal kerja resmi: Senin-Jumat 08:30-17:30 WIB; Sabtu & Minggu 08:30-15:00 WIB. */
@@ -264,13 +340,16 @@ function authenticate_unified(
     string $username,
     string $password,
     ?PDO $pdo,
-    array $paths
+    array $paths,
+    array $clientDevice = []
 ): array {
     $u = strtolower(trim($username));
     $p = trim($password);
     if ($u === '' || $p === '') {
-        return ['user' => null, 'error' => 'Username dan password wajib diisi.', 'attendance' => null];
+        return ['user' => null, 'error' => 'Username dan password wajib diisi.', 'attendance' => null, 'device_check' => null];
     }
+
+    $devCheck = detect_device_is_desktop($clientDevice);
 
     // 1. Cek tabel MySQL `users` (ALFA WOLF SQUAD)
     if ($pdo) {
@@ -278,7 +357,8 @@ function authenticate_unified(
             $st = $pdo->prepare('SELECT * FROM users WHERE LOWER(username) = :u LIMIT 1');
             $st->execute([':u' => $u]);
             $dbUser = $st->fetch();
-            if ($dbUser && (int)$dbUser['is_active'] === 1 && password_verify($p, (string)$dbUser['password_hash'])) {
+            $isNotArchived = !array_key_exists('is_archived', $dbUser ?: []) || (int)($dbUser['is_archived'] ?? 0) === 0;
+            if ($dbUser && (int)$dbUser['is_active'] === 1 && $isNotArchived && password_verify($p, (string)$dbUser['password_hash'])) {
                 $role = (string)$dbUser['role']; // admin | staff
                 $userSession = [
                     'logged_in'            => true,
@@ -296,13 +376,37 @@ function authenticate_unified(
                     'can_access_command_center' => true,
                     'can_access_legacy_portal'  => true,
                     'auth_source'          => 'mysql_users',
+                    'login_device_type'    => $devCheck['device_type'],
+                    'login_is_desktop'     => $devCheck['is_desktop'],
                 ];
                 $att = null;
+                $attBlocked = false;
+                $attBlockReason = '';
                 if ($role === 'staff') {
-                    $att = record_staff_attendance_on_login($pdo, (int)$dbUser['id']);
+                    if ($devCheck['is_desktop']) {
+                        $att = record_staff_attendance_on_login($pdo, (int)$dbUser['id']);
+                    } else {
+                        $attBlocked = true;
+                        $attBlockReason = $devCheck['reason'];
+                        write_audit_log($pdo, (int)$dbUser['id'], 'AUTH_LOGIN_NON_PC_NO_ATTENDANCE', 'attendance', today_wib(), [
+                            'username'    => $u,
+                            'device_type' => $devCheck['device_type'],
+                        ]);
+                    }
                 }
-                write_audit_log($pdo, (int)$dbUser['id'], 'AUTH_LOGIN', 'users', (string)$dbUser['id'], ['username' => $u, 'source' => 'mysql_users']);
-                return ['user' => $userSession, 'error' => '', 'attendance' => $att];
+                write_audit_log($pdo, (int)$dbUser['id'], 'AUTH_LOGIN', 'users', (string)$dbUser['id'], [
+                    'username'    => $u,
+                    'source'      => 'mysql_users',
+                    'device_type' => $devCheck['device_type'],
+                ]);
+                return [
+                    'user'            => $userSession,
+                    'error'           => '',
+                    'attendance'      => $att,
+                    'device_check'    => $devCheck,
+                    'att_blocked'     => $attBlocked,
+                    'att_block_reason'=> $attBlockReason,
+                ];
             }
         } catch (Throwable $e) {
             // Lanjut ke fallback store existing bila tabel users belum dimigrasi
@@ -366,18 +470,41 @@ function authenticate_unified(
             'can_access_command_center' => $canCc,
             'can_access_legacy_portal'  => true,
             'auth_source'               => 'legacy_store',
+            'login_device_type'         => $devCheck['device_type'],
+            'login_is_desktop'          => $devCheck['is_desktop'],
         ];
         if (!empty($foundLegacy['is_admin_master'])) {
             $_SESSION['_sa_vault_key'] = $p;
         }
         $att = null;
+        $attBlocked = false;
+        $attBlockReason = '';
         if ($ccRole === 'staff' && $linkedDb && $pdo) {
-            $att = record_staff_attendance_on_login($pdo, (int)$linkedDb['id']);
+            if ($devCheck['is_desktop']) {
+                $att = record_staff_attendance_on_login($pdo, (int)$linkedDb['id']);
+            } else {
+                $attBlocked = true;
+                $attBlockReason = $devCheck['reason'];
+                write_audit_log($pdo, (int)$linkedDb['id'], 'AUTH_LOGIN_NON_PC_NO_ATTENDANCE', 'attendance', today_wib(), [
+                    'username'    => (string)$foundLegacy['username'],
+                    'device_type' => $devCheck['device_type'],
+                ]);
+            }
         }
         if ($pdo) {
-            write_audit_log($pdo, $linkedDb ? (int)$linkedDb['id'] : null, 'AUTH_LOGIN', 'legacy_store', (string)$foundLegacy['username'], ['legacy_role' => $lRole]);
+            write_audit_log($pdo, $linkedDb ? (int)$linkedDb['id'] : null, 'AUTH_LOGIN', 'legacy_store', (string)$foundLegacy['username'], [
+                'legacy_role' => $lRole,
+                'device_type' => $devCheck['device_type'],
+            ]);
         }
-        return ['user' => $userSession, 'error' => '', 'attendance' => $att];
+        return [
+            'user'            => $userSession,
+            'error'           => '',
+            'attendance'      => $att,
+            'device_check'    => $devCheck,
+            'att_blocked'     => $attBlocked,
+            'att_block_reason'=> $attBlockReason,
+        ];
     }
 
     return ['user' => null, 'error' => 'Username atau password tidak valid.', 'attendance' => null];

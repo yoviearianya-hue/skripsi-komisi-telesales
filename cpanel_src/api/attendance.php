@@ -75,16 +75,38 @@ if ($method === 'GET') {
         'work_date'      => $workDate,
         'month'          => $month,
         'schedule_today' => schedule_for_date($workDate),
+        'device_check'   => detect_device_is_desktop(),
         'rows'           => $rows,
     ]);
 }
 
 if ($method === 'PUT' || $method === 'POST') {
+    $body = read_json_input();
+    require_csrf_api($body);
+    $action = strtolower(trim((string)($body['action'] ?? 'admin_update')));
+
+    // Staff absen mandiri hari ini (wajib Laptop / PC saja — HP / Tablet ditolak 403)
+    if ($action === 'checkin_self') {
+        $clientDev = is_array($body['client_device'] ?? null) ? $body['client_device'] : [];
+        $devCheck = detect_device_is_desktop($clientDev);
+        if (!$devCheck['is_desktop']) {
+            write_audit_log($pdo, !empty($u['user_id']) ? (int)$u['user_id'] : null, 'ATTENDANCE_BLOCKED_NON_PC', 'attendance', today_wib(), [
+                'username'    => (string)($u['username'] ?? ''),
+                'device_type' => $devCheck['device_type'],
+            ]);
+            json_response(false, ['device_check' => $devCheck], $devCheck['reason'], ['device' => 'desktop_only'], 403);
+        }
+        $selfUid = (int)($u['user_id'] ?? 0);
+        if ($selfUid <= 0) {
+            json_response(false, null, 'Akun Anda belum terhubung ke tabel users.', ['user_id' => 'missing'], 422);
+        }
+        $rec = record_staff_attendance_on_login($pdo, $selfUid);
+        json_response(true, ['attendance' => $rec, 'device_check' => $devCheck], 'Absensi hari ini berhasil tercatat melalui Laptop / PC.');
+    }
+
     if ($u['role'] !== 'admin') {
         json_response(false, null, 'Hanya Admin yang dapat mengubah status absensi tim.', ['auth' => 'forbidden'], 403);
     }
-    $body = read_json_input();
-    require_csrf_api($body);
 
     $targetUserId = (int)($body['user_id'] ?? 0);
     $workDate = trim((string)($body['work_date'] ?? ''));
