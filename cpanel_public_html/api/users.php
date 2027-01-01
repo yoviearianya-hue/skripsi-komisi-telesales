@@ -91,19 +91,45 @@ function count_active_admins(PDO $pdo, bool $hasExt): int
     return (int)$pdo->query($sql)->fetchColumn();
 }
 
+const TARGET_LEVEL_DEFAULTS = [
+    'SENIOR'        => ['reg' => 50, 'yr' => 5, 'daily' => 3],
+    'ASSOCIATE'     => ['reg' => 46, 'yr' => 4, 'daily' => 2],
+    'TRAINEE'       => ['reg' => 39, 'yr' => 3, 'daily' => 2],
+    'PROBATION III' => ['reg' => 38, 'yr' => 2, 'daily' => 2],
+    'PROBATION II'  => ['reg' => 33, 'yr' => 2, 'daily' => 2],
+    'PROBATION I'   => ['reg' => 28, 'yr' => 2, 'daily' => 2],
+];
+
+function normalize_target_level(string $levelName): string
+{
+    $norm = strtoupper(trim((string)preg_replace('/\s+/', ' ', $levelName)));
+    $aliases = [
+        'PROBATION 1' => 'PROBATION I',
+        'PROBATION 2' => 'PROBATION II',
+        'PROBATION 3' => 'PROBATION III',
+    ];
+    if (isset($aliases[$norm])) {
+        $norm = $aliases[$norm];
+    }
+    return isset(TARGET_LEVEL_DEFAULTS[$norm]) ? $norm : 'SENIOR';
+}
+
 function upsert_agent_target_portable(
     PDO $pdo,
     string $periodMonth,
     int $agentId,
     string $levelName,
     int $targetReg,
-    int $targetYearly
+    int $targetYearly,
+    ?int $dailyPaidOverride = null
 ): void {
-    $level = strtoupper(trim($levelName)) === 'ASSOCIATE' ? 'ASSOCIATE' : 'SENIOR';
-    $tReg = max(0, $targetReg);
-    $tYr = max(0, $targetYearly);
+    $level = normalize_target_level($levelName);
+    $tReg = max(0, min(500, $targetReg));
+    $tYr = max(0, min(100, $targetYearly));
     $tAll = $tReg + $tYr;
-    $dailyNorm = $level === 'ASSOCIATE' ? 2 : 3;
+    $dailyNorm = $dailyPaidOverride !== null
+        ? max(1, min(20, $dailyPaidOverride))
+        : (int)TARGET_LEVEL_DEFAULTS[$level]['daily'];
 
     $chk = $pdo->prepare('SELECT id FROM agent_monthly_targets WHERE period_month = :pm AND agent_id = :aid LIMIT 1');
     $chk->execute([':pm' => $periodMonth, ':aid' => $agentId]);
@@ -295,9 +321,10 @@ if ($method === 'POST') {
     $newId = (int)$pdo->lastInsertId();
 
     if ($role === 'staff') {
-        $tLevel = strtoupper(trim((string)($body['target_level'] ?? 'SENIOR'))) === 'ASSOCIATE' ? 'ASSOCIATE' : 'SENIOR';
-        $tReg = array_key_exists('target_reguler', $body) && $body['target_reguler'] !== '' ? (int)$body['target_reguler'] : ($tLevel === 'ASSOCIATE' ? 46 : 50);
-        $tYr = array_key_exists('target_yearly', $body) && $body['target_yearly'] !== '' ? (int)$body['target_yearly'] : ($tLevel === 'ASSOCIATE' ? 4 : 5);
+        $tLevel = normalize_target_level((string)($body['target_level'] ?? 'SENIOR'));
+        $tDef = TARGET_LEVEL_DEFAULTS[$tLevel];
+        $tReg = array_key_exists('target_reguler', $body) && $body['target_reguler'] !== '' ? (int)$body['target_reguler'] : (int)$tDef['reg'];
+        $tYr = array_key_exists('target_yearly', $body) && $body['target_yearly'] !== '' ? (int)$body['target_yearly'] : (int)$tDef['yr'];
         upsert_agent_target_portable($pdo, $periodMonth, $newId, $tLevel, $tReg, $tYr);
     }
 
@@ -416,9 +443,10 @@ if ($method === 'PUT') {
     }
 
     if ($role === 'staff' && (array_key_exists('target_level', $body) || array_key_exists('target_reguler', $body) || array_key_exists('target_yearly', $body))) {
-        $tLevel = strtoupper(trim((string)($body['target_level'] ?? 'SENIOR'))) === 'ASSOCIATE' ? 'ASSOCIATE' : 'SENIOR';
-        $tReg = array_key_exists('target_reguler', $body) && $body['target_reguler'] !== '' ? (int)$body['target_reguler'] : ($tLevel === 'ASSOCIATE' ? 46 : 50);
-        $tYr = array_key_exists('target_yearly', $body) && $body['target_yearly'] !== '' ? (int)$body['target_yearly'] : ($tLevel === 'ASSOCIATE' ? 4 : 5);
+        $tLevel = normalize_target_level((string)($body['target_level'] ?? 'SENIOR'));
+        $tDef = TARGET_LEVEL_DEFAULTS[$tLevel];
+        $tReg = array_key_exists('target_reguler', $body) && $body['target_reguler'] !== '' ? (int)$body['target_reguler'] : (int)$tDef['reg'];
+        $tYr = array_key_exists('target_yearly', $body) && $body['target_yearly'] !== '' ? (int)$body['target_yearly'] : (int)$tDef['yr'];
         upsert_agent_target_portable($pdo, $periodMonth, $id, $tLevel, $tReg, $tYr);
     }
 

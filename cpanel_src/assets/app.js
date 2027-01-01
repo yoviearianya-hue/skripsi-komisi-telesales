@@ -2442,6 +2442,15 @@
         document.getElementById('um-staff-fields').classList.toggle('hidden', role !== 'staff');
     }
 
+    const TARGET_LEVEL_DEFAULTS = {
+        'SENIOR': { reg: 50, yr: 5 },
+        'ASSOCIATE': { reg: 46, yr: 4 },
+        'TRAINEE': { reg: 39, yr: 3 },
+        'PROBATION III': { reg: 38, yr: 2 },
+        'PROBATION II': { reg: 33, yr: 2 },
+        'PROBATION I': { reg: 28, yr: 2 },
+    };
+
     function openUserModal(row = null) {
         const isEdit = !!row;
         const form = document.getElementById('user-manage-form');
@@ -2464,9 +2473,11 @@
         document.getElementById('um-agent-key').value = isEdit ? (row.agent_key || '') : '';
         const gsIn = document.getElementById('um-gsheet-url');
         if (gsIn) gsIn.value = isEdit ? (row.gsheet_url || '') : '';
-        document.getElementById('um-target-level').value = (isEdit && row.target_level === 'ASSOCIATE') ? 'ASSOCIATE' : 'SENIOR';
-        document.getElementById('um-target-reg').value = (isEdit && row.target_reguler !== null) ? row.target_reguler : 50;
-        document.getElementById('um-target-yr').value = (isEdit && row.target_yearly !== null) ? row.target_yearly : 5;
+        const rawLvl = (isEdit && row.target_level) ? String(row.target_level).trim().toUpperCase().replace(/\s+/g, ' ') : 'SENIOR';
+        const lvlKey = TARGET_LEVEL_DEFAULTS[rawLvl] ? rawLvl : 'SENIOR';
+        document.getElementById('um-target-level').value = lvlKey;
+        document.getElementById('um-target-reg').value = (isEdit && row.target_reguler !== null) ? row.target_reguler : TARGET_LEVEL_DEFAULTS[lvlKey].reg;
+        document.getElementById('um-target-yr').value = (isEdit && row.target_yearly !== null) ? row.target_yearly : TARGET_LEVEL_DEFAULTS[lvlKey].yr;
         document.getElementById('um-active').checked = isEdit ? Number(row.is_active) === 1 : true;
         document.getElementById('um-must-change').checked = isEdit ? Number(row.must_change_password) === 1 : true;
 
@@ -2977,13 +2988,9 @@
         const umLevel = document.getElementById('um-target-level');
         if (umLevel) {
             umLevel.addEventListener('change', () => {
-                if (umLevel.value === 'ASSOCIATE') {
-                    document.getElementById('um-target-reg').value = 46;
-                    document.getElementById('um-target-yr').value = 4;
-                } else {
-                    document.getElementById('um-target-reg').value = 50;
-                    document.getElementById('um-target-yr').value = 5;
-                }
+                const def = TARGET_LEVEL_DEFAULTS[umLevel.value] || TARGET_LEVEL_DEFAULTS['SENIOR'];
+                document.getElementById('um-target-reg').value = def.reg;
+                document.getElementById('um-target-yr').value = def.yr;
             });
         }
         const umPwGen = document.getElementById('um-pw-gen');

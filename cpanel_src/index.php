@@ -503,19 +503,23 @@ $bootState = [
                     <input id="um-leader" type="text" placeholder="Yovi Arian / Semua Leader" class="w-full h-[44px] px-3 rounded-xl border border-slate-300 text-sm">
                 </div>
             </div>
-            <div id="um-staff-fields" class="grid grid-cols-1 md:grid-cols-4 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
-                <div class="md:col-span-2">
+            <div id="um-staff-fields" class="grid grid-cols-1 md:grid-cols-12 gap-3 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                <div class="md:col-span-5">
                     <label for="um-agent-key" class="block text-xs font-semibold text-slate-700 mb-1">Agent Key (Pencocokan SA Excel)</label>
                     <input id="um-agent-key" type="text" placeholder="Otomatis HURUF BESAR dari Nama" class="w-full h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono uppercase bg-white">
                 </div>
-                <div>
+                <div class="md:col-span-4">
                     <label for="um-target-level" class="block text-xs font-semibold text-slate-700 mb-1">Level Target</label>
                     <select id="um-target-level" class="w-full h-[42px] px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold">
                         <option value="SENIOR">SENIOR (50+5)</option>
                         <option value="ASSOCIATE">ASSOCIATE (46+4)</option>
+                        <option value="TRAINEE">TRAINEE (39+3)</option>
+                        <option value="PROBATION III">PROBATION III (38+2)</option>
+                        <option value="PROBATION II">PROBATION II (33+2)</option>
+                        <option value="PROBATION I">PROBATION I (28+2)</option>
                     </select>
                 </div>
-                <div class="grid grid-cols-2 gap-2">
+                <div class="md:col-span-3 grid grid-cols-2 gap-2">
                     <div>
                         <label for="um-target-reg" class="block text-xs font-semibold text-slate-700 mb-1">Reg</label>
                         <input id="um-target-reg" type="number" min="0" value="50" class="w-full h-[42px] px-2.5 rounded-xl border border-slate-300 text-xs bg-white">
@@ -525,7 +529,7 @@ $bootState = [
                         <input id="um-target-yr" type="number" min="0" value="5" class="w-full h-[42px] px-2.5 rounded-xl border border-slate-300 text-xs bg-white">
                     </div>
                 </div>
-                <div class="md:col-span-4">
+                <div class="md:col-span-12">
                     <label for="um-gsheet-url" class="block text-xs font-semibold text-slate-700 mb-1">Link Google Sheet Staff (Opsional — untuk Sync Input Lead Data)</label>
                     <input id="um-gsheet-url" type="url" placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=..." class="w-full h-[42px] px-3 rounded-xl border border-slate-300 text-xs font-mono bg-white">
                 </div>
