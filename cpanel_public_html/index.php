@@ -178,12 +178,12 @@ $wolfIconVer = @filemtime(__DIR__ . '/assets/alfa-wolf-icon.png') ?: time();
 ?>
 <!-- LOGIN VIEW -->
 <div id="login-view" class="min-h-screen bg-[#05070B] flex items-center justify-center p-4 <?= $authUser ? 'hidden' : '' ?>">
-    <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl border border-slate-700/50 overflow-hidden">
-        <div class="bg-[radial-gradient(circle_at_50%_30%,#1A2230_0%,#080A0E_58%,#030406_100%)] px-7 pt-6 pb-6 text-white text-center relative border-b border-sky-500/30">
-            <img src="assets/alfa-wolf-logo.png?v=<?= $wolfLogoVer ?>" alt="ALFA WOLF SQUAD — ALPHA PERFORMANCE" class="h-44 sm:h-48 w-auto mx-auto object-contain select-none mix-blend-lighten drop-shadow-[0_8px_24px_rgba(14,165,233,0.25)]">
-            <h1 class="text-2xl font-extrabold tracking-[0.12em] font-display text-white mt-2">ALFA WOLF SQUAD</h1>
+    <div class="max-w-md w-full bg-white rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.65)] ring-1 ring-slate-800/70 overflow-hidden">
+        <div class="bg-[radial-gradient(circle_at_50%_38%,#162030_0%,#06080C_62%,#030406_100%)] px-6 pt-6 pb-6 text-white text-center relative border-b border-sky-500/30">
+            <img src="assets/alfa-wolf-logo.png?v=<?= $wolfLogoVer ?>" alt="ALFA WOLF SQUAD — ALPHA PERFORMANCE" class="h-44 sm:h-48 w-auto mx-auto object-contain select-none">
+            <h1 class="text-2xl font-extrabold tracking-[0.12em] font-display text-white mt-1.5">ALFA WOLF SQUAD</h1>
             <div class="w-16 h-0.5 bg-gradient-to-r from-transparent via-sky-400 to-transparent mx-auto my-2"></div>
-            <p class="text-[11px] font-bold tracking-[0.12em] uppercase text-sky-300">Satu Komando &bull; Satu Target &bull; Juara Tanpa Kompromi</p>
+            <p class="text-[10px] sm:text-[10.5px] font-bold tracking-[0.09em] uppercase text-sky-300 whitespace-nowrap">Satu Komando &bull; Satu Target &bull; Juara Tanpa Kompromi</p>
             <p class="text-[11px] text-slate-400 mt-1.5">Command Center Telesales Oxygen.id &bull; laporantelesalesoxygen.my.id</p>
         </div>
         <div class="p-7">
