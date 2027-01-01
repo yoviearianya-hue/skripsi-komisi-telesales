@@ -2,8 +2,8 @@
 deployment:
   tasks:
     # cPanel ArenHost — Kasuari - ID (178.83.188.88) / Paket Student / User: laporant
-    - export DEPLOYPATH=/home/laporant/public_html/
-    - export PRIVATEPATH=/home/laporant/alfa_wolf_private/
+    - export DEPLOYPATH=/home/laporant/public_html
+    - export PRIVATEPATH=/home/laporant/alfa_wolf_private
 
     # 1. Siapkan folder publik & privat tanpa menghapus secrets.php, error_log, .well-known/, atau cgi-bin/
     - /bin/mkdir -p $DEPLOYPATH $DEPLOYPATH/api $DEPLOYPATH/assets $DEPLOYPATH/config $DEPLOYPATH/lib
@@ -28,3 +28,4 @@ deployment:
     - /bin/cp -f cron/daily_telegram_recap.php $PRIVATEPATH/cron/daily_telegram_recap.php
     - /bin/cp -f cron/backup_db.sh $PRIVATEPATH/cron/backup_db.sh
     - /bin/chmod +x $PRIVATEPATH/cron/backup_db.sh
+    - /bin/date '+%Y-%m-%d %H:%M:%S WIB — cPanel Git deploy OK' > $PRIVATEPATH/logs/last_git_deploy.log
