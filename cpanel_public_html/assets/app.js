@@ -47,7 +47,7 @@
         leads:      { title: '3. Input Lead Data',    sub: 'Input Lead Data Sumber Qiscus, Validasi 11 Remarks, Alamat Lengkap, Koordinat & Status Input TMS' },
         progres:    { title: '4. Progres & Remarks',  sub: 'Matriks 12 Staff x 11 Remarks, Bottleneck & Auto-Match Sales Active' },
         sa_komisi:  { title: '5. SA & Komisi',        sub: 'Perhitungan SA/PPN/Tier Resmi, Upload Batch SheetJS, Lock & NoticeTelesalesBOT' },
-        packages:   { title: '6. Info Paket',         sub: 'OxyLite, Stream Home (Inc PPN), Promo Dahsyat 12.12 (Exc PPN 11%) & Capitol Park' },
+        packages:   { title: '6. Info Paket',         sub: 'OxyLite Nataru 2026, Stream & Stream+ (Reguler & Area Khusus*), Promo 12.12 & Capitol Park' },
         area_terms: { title: '7. S&K Area',           sub: 'Panduan Close Area, Update AP3/Biaya BM, Email BM ITC & 7 Kota Target Coverage' },
         users:      { title: '8. Kelola Akun',        sub: 'Buat Akun Admin/Staff, Atur Role, Agent Key, Target & Reset Password' },
     };
@@ -1826,12 +1826,65 @@
         `;
     }
 
+    function renderStreamGroupsHtml(matrix, cardTheme = 'emerald') {
+        const groups = matrix.groups || [];
+        if (!groups.length) return '';
+        const isSky = cardTheme === 'sky';
+        return `
+            <div class="bg-white rounded-2xl border ${isSky ? 'border-sky-200' : 'border-emerald-200'} shadow-sm overflow-hidden">
+                <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 ${isSky ? 'bg-sky-50/70' : 'bg-emerald-50/60'}">
+                    <div>
+                        <h3 class="text-sm font-extrabold text-slate-900 font-display">${esc(matrix.title)}</h3>
+                        <p class="text-[11px] text-slate-600 mt-0.5">${esc(matrix.note || '')}</p>
+                    </div>
+                    <span class="px-3 py-1 rounded-full ${isSky ? 'bg-sky-600' : 'bg-emerald-600'} text-white text-[11px] font-extrabold">${esc(matrix.badge)}</span>
+                </div>
+                <div class="p-4 space-y-4">
+                    ${groups.map((grp) => {
+                        const isOrange = grp.theme === 'orange';
+                        const headBg = isOrange ? 'bg-orange-600' : 'bg-emerald-700';
+                        const hoverBg = isOrange ? 'hover:bg-orange-50/50' : 'hover:bg-emerald-50/50';
+                        const borderClr = isOrange ? 'border-orange-200' : 'border-emerald-200';
+                        return `
+                        <div class="rounded-xl border ${borderClr} overflow-hidden">
+                            <div class="overflow-x-auto">
+                                <table class="w-full text-xs text-left">
+                                    <thead class="${headBg} text-white uppercase text-[11px]">
+                                        <tr>
+                                            <th class="px-4 py-3 min-w-[190px]">${esc(grp.name)}</th>
+                                            ${grp.speeds.map((sp) => `<th class="px-4 py-3 text-right font-extrabold whitespace-nowrap">Up to ${esc(sp)}</th>`).join('')}
+                                        </tr>
+                                    </thead>
+                                    <tbody class="divide-y divide-slate-200 bg-white">
+                                        ${grp.rows.map((rw) => `
+                                            <tr class="${hoverBg}">
+                                                <td class="px-4 py-3 font-bold text-slate-900 whitespace-nowrap">${esc(rw.label)}</td>
+                                                ${rw.values.map((val) => `<td class="px-4 py-3 text-right font-extrabold text-slate-900 font-display whitespace-nowrap">${fmtRp(val)}</td>`).join('')}
+                                            </tr>
+                                        `).join('')}
+                                    </tbody>
+                                </table>
+                            </div>
+                        </div>`;
+                    }).join('')}
+                </div>
+                <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                    <div class="flex flex-wrap gap-1.5">
+                        ${(matrix.highlights || []).map((hl) => `<span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-bold">&check; ${esc(hl)}</span>`).join('')}
+                    </div>
+                    <div class="text-[11px] font-semibold text-slate-600">Sistem Prabayar &bull; S&amp;K Berlaku</div>
+                </div>
+            </div>`;
+    }
+
     async function renderPackages(root) {
         const isAdm = state.user.role === 'admin';
         const res = await api('api/packages.php');
         const rows = res.data.rows || [];
         const contact = REF.official_contact || { label: 'Yovi Oxygen', phone: '0817 9088 885', website: 'oxygenwifi.id' };
-        const stream = REF.stream_home_matrix || { speeds: [], rows: [], highlights: [] };
+        const oxylite = REF.oxylite_nataru_2026 || { tiers: [], highlights: [] };
+        const areaKhusus = REF.stream_area_khusus || { groups: [], highlights: [] };
+        const stream = REF.stream_home_matrix || { groups: [], speeds: [], rows: [], highlights: [] };
         const promo = REF.promo_1212 || { tiers: [], addon: null };
         const capitol = REF.capitol_park_prices || { items: [] };
 
@@ -1839,8 +1892,8 @@
             <div class="bg-gradient-to-r from-[#0B1324] via-[#132242] to-[#0E3A5F] text-white rounded-2xl p-5 flex flex-wrap items-center justify-between gap-4 shadow-sm">
                 <div>
                     <div class="text-xs font-bold uppercase tracking-wider text-sky-300">Katalog Resmi Oxygen.id &bull; ${esc(contact.website || 'oxygenwifi.id')}</div>
-                    <h3 class="text-lg lg:text-xl font-extrabold font-display mt-0.5">Daftar Harga Paket Aktif, Stream Home &amp; Promo 12.12</h3>
-                    <p class="text-xs text-slate-300 mt-1">Acuan resmi paket per 30 Des 2026 &mdash; khusus referensi tim di Menu 6 (tidak muncul di form Input Lead Data).</p>
+                    <h3 class="text-lg lg:text-xl font-extrabold font-display mt-0.5">Daftar Harga Paket Resmi: OxyLite, Stream, Stream+ &amp; Area Khusus*</h3>
+                    <p class="text-xs text-slate-300 mt-1">Acuan harga resmi terbaru (Update 1 Jan 2027) &mdash; khusus referensi tim di Menu 6 (tidak muncul di form Input Lead Data).</p>
                 </div>
                 <div class="px-4 py-2.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold shadow">
                     Sales Resmi: ${esc(contact.label)} &mdash; ${esc(contact.phone)}
@@ -1849,43 +1902,53 @@
 
             ${renderUpdateBannerHtml()}
 
-            <!-- 1. TABEL HARGA RESMI STREAM INTERNET ONLY (ACUAN GAMBAR 2 — SUDAH TERMASUK PPN) -->
-            ${stream.speeds.length ? `
-            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-                <div class="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-emerald-50/60">
+            <!-- 1. PROMO NATARU 2026 — OXYLITE (KHUSUS AREA PULAU JAWA) -->
+            ${(oxylite.tiers || []).length ? `
+            <div class="bg-gradient-to-br from-[#0F1E3D] via-[#132B52] to-[#4A121C] text-white rounded-2xl p-5 shadow-md space-y-4 border border-amber-400/35">
+                <div class="flex flex-wrap items-center justify-between gap-3">
                     <div>
-                        <h3 class="text-sm font-extrabold text-slate-900 font-display">${esc(stream.title)}</h3>
-                        <p class="text-[11px] text-slate-600 mt-0.5">${esc(stream.note || '')}</p>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <span class="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-extrabold uppercase tracking-wider">${esc(oxylite.badge)}</span>
+                            <span class="text-[11px] font-semibold text-sky-200">${esc(oxylite.provider || '')}</span>
+                        </div>
+                        <h3 class="text-lg font-extrabold font-display mt-1.5">${esc(oxylite.title)}</h3>
+                        <p class="text-xs text-amber-200">${esc(oxylite.subtitle)}</p>
                     </div>
-                    <span class="px-3 py-1 rounded-full bg-emerald-600 text-white text-[11px] font-extrabold">${esc(stream.badge)}</span>
+                    <div class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-extrabold shadow">
+                        WA Resmi: ${esc(oxylite.contact || contact.phone)}
+                    </div>
                 </div>
-                <div class="overflow-x-auto">
-                    <table class="w-full text-xs text-left">
-                        <thead class="bg-emerald-700 text-white uppercase text-[11px]">
-                            <tr>
-                                <th class="px-4 py-3">Periode Bayar (Internet Only)</th>
-                                ${stream.speeds.map((sp) => `<th class="px-4 py-3 text-right font-extrabold">${esc(sp)}</th>`).join('')}
-                            </tr>
-                        </thead>
-                        <tbody class="divide-y divide-slate-200">
-                            ${stream.rows.map((rw) => `
-                                <tr class="hover:bg-emerald-50/40">
-                                    <td class="px-4 py-3 font-bold text-slate-900">${esc(rw.label)}</td>
-                                    ${rw.values.map((val) => `<td class="px-4 py-3 text-right font-extrabold text-slate-900 font-display">${fmtRp(val)}</td>`).join('')}
-                                </tr>
-                            `).join('')}
-                        </tbody>
-                    </table>
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+                    ${oxylite.tiers.map((it) => {
+                        const isHot = it.tag === 'Paling Laris';
+                        return `
+                        <div class="rounded-2xl p-3.5 text-center flex flex-col justify-between border ${isHot ? 'bg-amber-400/20 border-amber-300 shadow-lg ring-1 ring-amber-300/60' : 'bg-white/10 border-white/20'}">
+                            <div>
+                                <div class="min-h-[18px] mb-1">
+                                    ${it.tag ? `<span class="inline-block px-2 py-0.5 rounded-full text-[9px] font-extrabold uppercase ${isHot ? 'bg-amber-400 text-slate-950' : 'bg-sky-400 text-slate-950'}">${esc(it.tag)}</span>` : ''}
+                                </div>
+                                <div class="text-xs font-bold text-amber-200">${esc(it.name)}</div>
+                                <div class="text-lg font-extrabold font-display text-white mt-0.5">${esc(it.speed)}</div>
+                            </div>
+                            <div class="mt-2.5 px-2 py-1.5 rounded-xl bg-white text-slate-950 text-xs font-extrabold font-display shadow-sm whitespace-nowrap">${fmtRp(it.price)}<span class="block text-[9px] font-semibold text-slate-500">/ bulan (inc PPN)</span></div>
+                        </div>`;
+                    }).join('')}
                 </div>
-                <div class="px-5 py-3 bg-slate-50 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/15">
                     <div class="flex flex-wrap gap-1.5">
-                        ${(stream.highlights || []).map((hl) => `<span class="px-2.5 py-1 rounded-lg bg-amber-100 text-amber-900 text-[10px] font-bold">${esc(hl)}</span>`).join('')}
+                        ${(oxylite.highlights || []).map((hl) => `<span class="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-slate-100 text-[10px] font-semibold">&check; ${esc(hl)}</span>`).join('')}
                     </div>
-                    <div class="text-[11px] text-slate-500">Info Flyer: ${(contact.flyer_alt_contacts || []).map((c) => esc(c)).join(' / ')}</div>
                 </div>
+                <p class="text-[11px] text-slate-300">${esc(oxylite.note || '')}</p>
             </div>` : ''}
 
-            <!-- 2. PROMO DAHSYAT 12.12 ADVANCE PAYMENT (ACUAN GAMBAR 1 — SEBELUM PPN 11%) -->
+            <!-- 2. INTERNET RUMAH — AREA KHUSUS* (STREAM 50-200 & STREAM+ 100-200) -->
+            ${renderStreamGroupsHtml(areaKhusus, 'sky')}
+
+            <!-- 3. INTERNET RUMAH — REGULER / HOME (STREAM & STREAM+ 100-200) -->
+            ${renderStreamGroupsHtml(stream, 'emerald')}
+
+            <!-- 4. PROMO DAHSYAT 12.12 ADVANCE PAYMENT (REFERENSI — SEBELUM PPN 11%) -->
             ${(promo.tiers || []).length ? `
             <div class="bg-[#0B1324] text-white rounded-2xl p-5 shadow-md space-y-4 border border-sky-500/20">
                 <div class="flex flex-wrap items-center justify-between gap-3">
@@ -1995,8 +2058,10 @@
                     <input id="pkg-speed" type="text" required placeholder="Kecepatan (mis. Up to 100 Mbps)" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
                     <input id="pkg-price" type="number" required placeholder="Harga (Rp)" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs">
                     <select id="pkg-category" class="h-[42px] px-3 rounded-xl border border-slate-300 text-xs bg-white font-semibold">
-                        <option value="OxyLite Home">OxyLite Home</option>
+                        <option value="OxyLite Nataru 2026">OxyLite Nataru 2026</option>
                         <option value="Stream Home (Inc PPN)">Stream Home (Inc PPN)</option>
+                        <option value="Stream+ TV Kabel (Inc PPN)">Stream+ TV Kabel (Inc PPN)</option>
+                        <option value="Area Khusus">Area Khusus</option>
                         <option value="Promo 12.12 (Exc PPN 11%)">Promo 12.12 (Exc PPN 11%)</option>
                         <option value="Close Area Khusus">Close Area Khusus</option>
                     </select>

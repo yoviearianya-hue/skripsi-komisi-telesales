@@ -1,4 +1,4 @@
-/* Data Referensi Resmi Harga Paket & Panduan S&K Close Area (Oxygen.id / ALFA WOLF SQUAD)
+/* Data Referensi Resmi Harga Paket & Panduan S&K Close Area (Oxygen.id / ALPHA WOLF SQUAD)
  * Dimuat sebagai JS agar aman terhadap aturan .htaccess (yang memblokir *.json publik).
  * Tidak ada kredensial maupun data pribadi pelanggan di file ini.
  */
@@ -12,24 +12,83 @@ window.__ALFA_REF = {
     },
     updates: [
         {
-            tag: 'INFO M-TOWN',
-            tone: 'sky',
-            text: 'FYI untuk M-Town: per awal bulan bisa menggunakan harga Stream seperti paket Home dan bisa paket OxyLite.',
-        },
-        {
-            tag: 'OXYLITE',
+            tag: 'OXYLITE NATARU 2026',
             tone: 'amber',
-            text: 'Paket OxyLite dibuka s/d akhir Desember 2026.',
+            text: 'Khusus Area Pulau Jawa: mulai Rp 116.550/bln (10–75 Mbps), sudah termasuk PPN, gratis pasang & sewa perangkat.',
         },
         {
-            tag: 'PAKET HOME',
+            tag: 'STREAM & STREAM+',
             tone: 'emerald',
-            text: 'Paket menjadi Paket Home mulai dari Rp 242.000 (bukan Rp 297.000 lagi start-nya).',
+            text: 'Internet Only mulai Rp 242.000/bln & Internet + TV Kabel mulai Rp 299.000/bln (100–200 Mbps, inc PPN, Prabayar).',
+        },
+        {
+            tag: 'AREA KHUSUS* & M-TOWN',
+            tone: 'sky',
+            text: 'Area Khusus* tersedia Stream 50 Mbps (Rp 185.000/bln | Rp 1.850.000/thn). M-Town bisa harga Stream Home & OxyLite.',
         },
     ],
-    // Acuan Gambar 2: Oxygen.id Internet Rumah — Stream Internet Only (Sudah termasuk PPN, Instalasi Gratis, Prabayar)
+    // Acuan Flyer 1: PROMO NATARU 2026 — OxyLite (Khusus Area Pulau Jawa, Sudah Termasuk PPN/Pajak)
+    oxylite_nataru_2026: {
+        title: 'Promo Nataru 2026 — OxyLite (Khusus Area Pulau Jawa)',
+        subtitle: 'Spesial Natal & Tahun Baru 2026 • Koneksi Cepat, Harga Hemat! • Mulai Rp 116.550 / Bulan',
+        badge: 'Khusus Area Pulau Jawa • Inc PPN',
+        contact: 'Yovi - 08179088885',
+        provider: 'MoraRepublic (PT Ekamas Mora Republik Tbk)',
+        highlights: [
+            'Gratis Biaya Pemasangan',
+            'Gratis Sewa Perangkat',
+            'Internet Unlimited Tanpa FUP / Kuota',
+            'Harga Termasuk PPN / Pajak',
+            'Harga Flat Selama Berlangganan',
+        ],
+        tiers: [
+            { name: 'Oxylite 10', speed: '10 Mbps*', price: 116550, tag: '' },
+            { name: 'Oxylite 20', speed: '20 Mbps*', price: 122100, tag: '' },
+            { name: 'Oxylite 25', speed: '25 Mbps*', price: 127650, tag: '' },
+            { name: 'Oxylite 30', speed: '30 Mbps*', price: 133200, tag: '' },
+            { name: 'Oxylite 50', speed: '50 Mbps*', price: 138750, tag: 'Paling Laris' },
+            { name: 'Oxylite 60', speed: '60 Mbps*', price: 152070, tag: 'Super Cepat' },
+            { name: 'Oxylite 75', speed: '75 Mbps*', price: 179820, tag: 'Super Cepat' },
+        ],
+        note: '*Syarat & ketentuan berlaku | Hanya untuk Area Pulau Jawa | Layanan oleh PT Ekamas Mora Republik Tbk | Area tercover Oxygen.id.',
+    },
+    // Acuan Flyer 2: Oxygen.id Internet Rumah — Area Khusus* (Stream 50–200 Mbps & Stream+ 100–200 Mbps)
+    stream_area_khusus: {
+        title: 'Internet Rumah — Area Khusus* (Stream & Stream+)',
+        subtitle: 'Sistem Prabayar • Sudah Termasuk PPN • Gratis Instalasi Rp 400rb • Kuota Tanpa Batas',
+        badge: 'Area Khusus* • Inc PPN',
+        highlights: [
+            'Kuota Tanpa Batas',
+            'Sudah Termasuk PPN',
+            'Gratis Instalasi Rp 400rb',
+            'Harga Tetap Tidak Berubah',
+            'Sistem Prabayar',
+        ],
+        groups: [
+            {
+                name: 'Stream (Internet Only)',
+                theme: 'emerald',
+                speeds: ['50 Mbps', '100 Mbps', '150 Mbps', '200 Mbps'],
+                rows: [
+                    { label: 'Harga Perbulan', values: [185000, 242000, 306000, 356000] },
+                    { label: 'Harga Pertahun', values: [1850000, 2420000, 3060000, 3560000] },
+                ],
+            },
+            {
+                name: 'Stream+ (Internet + Saluran TV Kabel)',
+                theme: 'orange',
+                speeds: ['100 Mbps', '150 Mbps', '200 Mbps'],
+                rows: [
+                    { label: 'Harga Perbulan', values: [299000, 359000, 409000] },
+                    { label: 'Harga Pertahun', values: [2990000, 3590000, 4090000] },
+                ],
+            },
+        ],
+        note: '*S&K berlaku. Harga stabil & tidak berubah selama berlangganan. Khusus lokasi yang terdaftar sebagai Area Khusus*.',
+    },
+    // Acuan Flyer 3: Oxygen.id Internet Rumah Reguler (Yovi Oxygen - 0817 9088 885)
     stream_home_matrix: {
-        title: 'Stream Internet Only — Harga Resmi Prabayar',
+        title: 'Internet Rumah — Stream & Stream+ (Reguler / Home)',
         badge: 'Sudah Termasuk PPN',
         highlights: [
             'Sudah Termasuk PPN',
@@ -38,14 +97,32 @@ window.__ALFA_REF = {
             'Harga Tetap Tidak Berubah',
             'Sistem Prabayar',
         ],
-        speeds: ['75 Mbps', '100 Mbps', '150 Mbps', '200 Mbps'],
-        rows: [
-            { label: 'Harga Perbulan',    values: [297000, 350000, 450000, 540000] },
-            { label: 'Harga Per 3 Bulan', values: [801900, 945000, 1215000, 1458000] },
-            { label: 'Harga Per 6 Bulan', values: [1485000, 1750000, 2250000, 2700000] },
-            { label: 'Harga Pertahun',    values: [2970000, 3500000, 4500000, 5400000] },
+        groups: [
+            {
+                name: 'Stream (Internet Only)',
+                theme: 'emerald',
+                speeds: ['100 Mbps', '150 Mbps', '200 Mbps'],
+                rows: [
+                    { label: 'Harga Perbulan', values: [242000, 306000, 356000] },
+                    { label: 'Harga Pertahun', values: [2420000, 3060000, 3560000] },
+                ],
+            },
+            {
+                name: 'Stream+ (Internet + Saluran TV Kabel)',
+                theme: 'orange',
+                speeds: ['100 Mbps', '150 Mbps', '200 Mbps'],
+                rows: [
+                    { label: 'Harga Perbulan', values: [299000, 359000, 409000] },
+                    { label: 'Harga Pertahun', values: [2990000, 3590000, 4090000] },
+                ],
+            },
         ],
-        note: 'Catatan Update: Paket Home kini start dari Rp 242.000 (bukan Rp 297.000 lagi). Konfirmasi ketersediaan paket sesuai area/cluster.',
+        speeds: ['100 Mbps', '150 Mbps', '200 Mbps'],
+        rows: [
+            { label: 'Harga Perbulan', values: [242000, 306000, 356000] },
+            { label: 'Harga Pertahun', values: [2420000, 3060000, 3560000] },
+        ],
+        note: '*S&K berlaku. Harga Paket Home terbaru mulai Rp 242.000/bulan (inc PPN). Konfirmasi ketersediaan paket sesuai area/cluster.',
     },
     // Acuan Gambar 1: Promo Dahsyat 12.12 Advance Payment (*Harga sebelum PPN 11%)
     promo_1212: {

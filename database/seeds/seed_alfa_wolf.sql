@@ -44,17 +44,24 @@ SELECT '2026-12', u.id,
 FROM `users` u
 WHERE u.role = 'staff';
 
--- 4. Katalog Paket OxyLite Resmi (Menu 6: Info Paket)
+-- 4. Katalog Paket Resmi Oxygen.id (Menu 6: Info Paket — Update Promo Nataru 2026, Stream & Stream+)
 INSERT IGNORE INTO `packages`
   (`name`, `speed`, `price`, `category`, `promo`, `is_active`)
 VALUES
-  ('OxyLite 50 Mbps',  'Up to 50 Mbps',  110000.00, 'OxyLite Home', 'Dibuka s/d akhir Des 2026 | Gratis Instalasi & Router Dual Band | Kontak: Yovi Oxygen (08179088885)', 1),
-  ('OxyLite 75 Mbps',  'Up to 75 Mbps',  138750.00, 'OxyLite Home', 'Dibuka s/d akhir Des 2026 | Best Seller Keluarga & WFH — Unlimited FUP | Kontak: Yovi Oxygen (08179088885)', 1),
-  ('OxyLite 100 Mbps', 'Up to 100 Mbps', 166500.00, 'OxyLite Home', 'Dibuka s/d akhir Des 2026 | Prioritas Streaming & Gaming 4K | Kontak: Yovi Oxygen (08179088885)', 1),
-  ('Stream 75 Mbps',   'Up to 75 Mbps',  297000.00, 'Stream Home (Inc PPN)', 'Bulanan Rp 297rb | 3 Bln Rp 801.9rb | 6 Bln Rp 1.485jt | 1 Thn Rp 2.97jt | Sudah PPN & Gratis Instalasi', 1),
-  ('Stream 100 Mbps',  'Up to 100 Mbps', 350000.00, 'Stream Home (Inc PPN)', 'Bulanan Rp 350rb | 3 Bln Rp 945rb | 6 Bln Rp 1.75jt | 1 Thn Rp 3.5jt | Sudah PPN & Gratis Instalasi', 1),
-  ('Stream 150 Mbps',  'Up to 150 Mbps', 450000.00, 'Stream Home (Inc PPN)', 'Bulanan Rp 450rb | 3 Bln Rp 1.215jt | 6 Bln Rp 2.25jt | 1 Thn Rp 4.5jt | Sudah PPN & Gratis Instalasi', 1),
-  ('Stream 200 Mbps',  'Up to 200 Mbps', 540000.00, 'Stream Home (Inc PPN)', 'Bulanan Rp 540rb | 3 Bln Rp 1.458jt | 6 Bln Rp 2.7jt | 1 Thn Rp 5.4jt | Sudah PPN & Gratis Instalasi', 1),
+  ('Oxylite 10 Mbps',  '10 Mbps*',  116550.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Kontak: Yovi (08179088885)', 1),
+  ('Oxylite 20 Mbps',  '20 Mbps*',  122100.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Kontak: Yovi (08179088885)', 1),
+  ('Oxylite 25 Mbps',  '25 Mbps*',  127650.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Kontak: Yovi (08179088885)', 1),
+  ('Oxylite 30 Mbps',  '30 Mbps*',  133200.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Kontak: Yovi (08179088885)', 1),
+  ('Oxylite 50 Mbps',  '50 Mbps*',  138750.00, 'OxyLite Nataru 2026', 'PALING LARIS | Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Yovi (08179088885)', 1),
+  ('Oxylite 60 Mbps',  '60 Mbps*',  152070.00, 'OxyLite Nataru 2026', 'SUPER CEPAT | Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Yovi (08179088885)', 1),
+  ('Oxylite 75 Mbps',  '75 Mbps*',  179820.00, 'OxyLite Nataru 2026', 'SUPER CEPAT | Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Yovi (08179088885)', 1),
+  ('Stream 50 Mbps (Area Khusus*)',  'Up to 50 Mbps',  185000.00, 'Area Khusus', 'Bulanan Rp 185rb | Tahunan Rp 1.85jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
+  ('Stream 100 Mbps (Internet Only)', 'Up to 100 Mbps', 242000.00, 'Stream Home (Inc PPN)', 'Bulanan Rp 242rb | Tahunan Rp 2.42jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
+  ('Stream 150 Mbps (Internet Only)', 'Up to 150 Mbps', 306000.00, 'Stream Home (Inc PPN)', 'Bulanan Rp 306rb | Tahunan Rp 3.06jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
+  ('Stream 200 Mbps (Internet Only)', 'Up to 200 Mbps', 356000.00, 'Stream Home (Inc PPN)', 'Bulanan Rp 356rb | Tahunan Rp 3.56jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
+  ('Stream+ 100 Mbps (Internet + TV Kabel)', 'Up to 100 Mbps', 299000.00, 'Stream+ TV Kabel (Inc PPN)', 'Bulanan Rp 299rb | Tahunan Rp 2.99jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
+  ('Stream+ 150 Mbps (Internet + TV Kabel)', 'Up to 150 Mbps', 359000.00, 'Stream+ TV Kabel (Inc PPN)', 'Bulanan Rp 359rb | Tahunan Rp 3.59jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
+  ('Stream+ 200 Mbps (Internet + TV Kabel)', 'Up to 200 Mbps', 409000.00, 'Stream+ TV Kabel (Inc PPN)', 'Bulanan Rp 409rb | Tahunan Rp 4.09jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
   ('Promo 12.12 — 3+1 Stream 300 Mbps', '300 Mbps Simetris 1:1', 827027.00, 'Promo 12.12 (Exc PPN 11%)', 'Bayar 3 Bln Gratis 1 Bln (Aktif 4 Bln, Hemat 25%) — Setara Rp 206.757/bln* | Add-On Vidio Platinum Rp 39rb/3bln', 1),
   ('Promo 12.12 — 3+1 Stream 400 Mbps', '400 Mbps Simetris 1:1', 962162.00, 'Promo 12.12 (Exc PPN 11%)', 'Bayar 3 Bln Gratis 1 Bln (Aktif 4 Bln, Hemat 25%) — Setara Rp 240.541/bln* | Add-On Vidio Platinum Rp 39rb/3bln', 1),
   ('Promo 12.12 — 12+12 Stream 300 Mbps', '300 Mbps Simetris 1:1', 3308108.00, 'Promo 12.12 (Exc PPN 11%)', 'BEST SELLER: Bayar 12 Bln Gratis 12 Bln (Aktif 24 Bln, Hemat 50%) — Setara Rp 137.838/bln*', 1),
