@@ -1881,7 +1881,7 @@
         const isAdm = state.user.role === 'admin';
         const res = await api('api/packages.php');
         const rows = res.data.rows || [];
-        const contact = REF.official_contact || { label: 'Yovi Oxygen', phone: '0817 9088 885', website: 'oxygenwifi.id' };
+        const contact = REF.official_contact || { website: 'oxygenwifi.id' };
         const oxylite = REF.oxylite_nataru_2026 || { tiers: [], highlights: [] };
         const areaKhusus = REF.stream_area_khusus || { groups: [], highlights: [] };
         const stream = REF.stream_home_matrix || { groups: [], speeds: [], rows: [], highlights: [] };
@@ -1895,8 +1895,8 @@
                     <h3 class="text-lg lg:text-xl font-extrabold font-display mt-0.5">Daftar Harga Paket Resmi: OxyLite, Stream, Stream+ &amp; Area Khusus*</h3>
                     <p class="text-xs text-slate-300 mt-1">Acuan harga resmi terbaru (Update 1 Jan 2027) &mdash; khusus referensi tim di Menu 6 (tidak muncul di form Input Lead Data).</p>
                 </div>
-                <div class="px-4 py-2.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold shadow">
-                    Sales Resmi: ${esc(contact.label)} &mdash; ${esc(contact.phone)}
+                <div class="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold shadow">
+                    Update Harga: 1 Jan 2027
                 </div>
             </div>
 
@@ -1914,8 +1914,8 @@
                         <h3 class="text-lg font-extrabold font-display mt-1.5">${esc(oxylite.title)}</h3>
                         <p class="text-xs text-amber-200">${esc(oxylite.subtitle)}</p>
                     </div>
-                    <div class="px-4 py-2 rounded-xl bg-emerald-500 text-white text-xs font-extrabold shadow">
-                        WA Resmi: ${esc(oxylite.contact || contact.phone)}
+                    <div class="px-4 py-2 rounded-xl bg-amber-400 text-slate-950 text-xs font-extrabold shadow">
+                        Mulai Rp 116.550 / bln
                     </div>
                 </div>
                 <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">

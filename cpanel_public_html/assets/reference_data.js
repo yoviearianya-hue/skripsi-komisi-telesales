@@ -4,11 +4,7 @@
  */
 window.__ALFA_REF = {
     official_contact: {
-        label: 'Yovi Oxygen',
-        phone: '0817 9088 885',
-        phone_raw: '08179088885',
         website: 'oxygenwifi.id',
-        flyer_alt_contacts: ['0878 1065 5282', '0823 1012 9517'],
     },
     updates: [
         {
@@ -32,7 +28,6 @@ window.__ALFA_REF = {
         title: 'Promo Nataru 2026 — OxyLite (Khusus Area Pulau Jawa)',
         subtitle: 'Spesial Natal & Tahun Baru 2026 • Koneksi Cepat, Harga Hemat! • Mulai Rp 116.550 / Bulan',
         badge: 'Khusus Area Pulau Jawa • Inc PPN',
-        contact: 'Yovi - 08179088885',
         provider: 'MoraRepublic (PT Ekamas Mora Republik Tbk)',
         highlights: [
             'Gratis Biaya Pemasangan',
@@ -86,7 +81,7 @@ window.__ALFA_REF = {
         ],
         note: '*S&K berlaku. Harga stabil & tidak berubah selama berlangganan. Khusus lokasi yang terdaftar sebagai Area Khusus*.',
     },
-    // Acuan Flyer 3: Oxygen.id Internet Rumah Reguler (Yovi Oxygen - 0817 9088 885)
+    // Acuan Flyer 3: Oxygen.id Internet Rumah Reguler
     stream_home_matrix: {
         title: 'Internet Rumah — Stream & Stream+ (Reguler / Home)',
         badge: 'Sudah Termasuk PPN',
@@ -128,7 +123,7 @@ window.__ALFA_REF = {
     promo_1212: {
         title: 'Promo Dahsyat 12.12 — Advance Payment',
         subtitle: '3 GET 1 & 12 GET 12 • True Unlimited Tanpa FUP • 100% Fiber Simetris 1:1',
-        footnote: '*Harga sebelum PPN 11%. Syarat & Ketentuan berlaku. Gratis Biaya Pemasangan. Sales Resmi: 0817 9088 885 | oxygenwifi.id',
+        footnote: '*Harga sebelum PPN 11%. Syarat & Ketentuan berlaku. Gratis Biaya Pemasangan | oxygenwifi.id',
         hero: 'WIFI 300 Mbps CUMA Rp 137.838 / BULAN*',
         tiers: [
             {

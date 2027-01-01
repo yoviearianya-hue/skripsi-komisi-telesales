@@ -48,13 +48,13 @@ WHERE u.role = 'staff';
 INSERT IGNORE INTO `packages`
   (`name`, `speed`, `price`, `category`, `promo`, `is_active`)
 VALUES
-  ('Oxylite 10 Mbps',  '10 Mbps*',  116550.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Kontak: Yovi (08179088885)', 1),
-  ('Oxylite 20 Mbps',  '20 Mbps*',  122100.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Kontak: Yovi (08179088885)', 1),
-  ('Oxylite 25 Mbps',  '25 Mbps*',  127650.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Kontak: Yovi (08179088885)', 1),
-  ('Oxylite 30 Mbps',  '30 Mbps*',  133200.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Kontak: Yovi (08179088885)', 1),
-  ('Oxylite 50 Mbps',  '50 Mbps*',  138750.00, 'OxyLite Nataru 2026', 'PALING LARIS | Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Yovi (08179088885)', 1),
-  ('Oxylite 60 Mbps',  '60 Mbps*',  152070.00, 'OxyLite Nataru 2026', 'SUPER CEPAT | Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Yovi (08179088885)', 1),
-  ('Oxylite 75 Mbps',  '75 Mbps*',  179820.00, 'OxyLite Nataru 2026', 'SUPER CEPAT | Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat | Yovi (08179088885)', 1),
+  ('Oxylite 10 Mbps',  '10 Mbps*',  116550.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat', 1),
+  ('Oxylite 20 Mbps',  '20 Mbps*',  122100.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat', 1),
+  ('Oxylite 25 Mbps',  '25 Mbps*',  127650.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat', 1),
+  ('Oxylite 30 Mbps',  '30 Mbps*',  133200.00, 'OxyLite Nataru 2026', 'Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat', 1),
+  ('Oxylite 50 Mbps',  '50 Mbps*',  138750.00, 'OxyLite Nataru 2026', 'PALING LARIS | Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat', 1),
+  ('Oxylite 60 Mbps',  '60 Mbps*',  152070.00, 'OxyLite Nataru 2026', 'SUPER CEPAT | Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat', 1),
+  ('Oxylite 75 Mbps',  '75 Mbps*',  179820.00, 'OxyLite Nataru 2026', 'SUPER CEPAT | Khusus Area Pulau Jawa | Inc PPN | Gratis Pasang & Sewa Perangkat', 1),
   ('Stream 50 Mbps (Area Khusus*)',  'Up to 50 Mbps',  185000.00, 'Area Khusus', 'Bulanan Rp 185rb | Tahunan Rp 1.85jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
   ('Stream 100 Mbps (Internet Only)', 'Up to 100 Mbps', 242000.00, 'Stream Home (Inc PPN)', 'Bulanan Rp 242rb | Tahunan Rp 2.42jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
   ('Stream 150 Mbps (Internet Only)', 'Up to 150 Mbps', 306000.00, 'Stream Home (Inc PPN)', 'Bulanan Rp 306rb | Tahunan Rp 3.06jt | Inc PPN | Gratis Instalasi Rp 400rb | Prabayar', 1),
