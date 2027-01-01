@@ -179,12 +179,15 @@ $wolfIconVer = @filemtime(__DIR__ . '/assets/alfa-wolf-icon.png') ?: time();
 <!-- LOGIN VIEW -->
 <div id="login-view" class="min-h-screen bg-[#05070B] flex items-center justify-center p-4 <?= $authUser ? 'hidden' : '' ?>">
     <div class="max-w-md w-full bg-white rounded-3xl shadow-[0_25px_70px_rgba(0,0,0,0.65)] ring-1 ring-slate-800/70 overflow-hidden">
-        <div class="bg-[radial-gradient(circle_at_50%_38%,#162030_0%,#06080C_62%,#030406_100%)] px-6 pt-6 pb-6 text-white text-center relative border-b border-sky-500/30">
-            <img src="assets/alfa-wolf-logo.png?v=<?= $wolfLogoVer ?>" alt="ALFA WOLF SQUAD — ALPHA PERFORMANCE" class="h-44 sm:h-48 w-auto mx-auto object-contain select-none">
-            <h1 class="text-2xl font-extrabold tracking-[0.12em] font-display text-white mt-1.5">ALFA WOLF SQUAD</h1>
-            <div class="w-16 h-0.5 bg-gradient-to-r from-transparent via-sky-400 to-transparent mx-auto my-2"></div>
-            <p class="text-[10px] sm:text-[10.5px] font-bold tracking-[0.09em] uppercase text-sky-300 whitespace-nowrap">Satu Komando &bull; Satu Target &bull; Juara Tanpa Kompromi</p>
-            <p class="text-[11px] text-slate-400 mt-1.5">Command Center Telesales Oxygen.id &bull; laporantelesalesoxygen.my.id</p>
+        <div class="bg-[radial-gradient(circle_at_50%_32%,#162030_0%,#06080C_60%,#030406_100%)] px-6 pt-5 pb-5 text-white text-center relative border-b border-sky-500/30">
+            <img src="assets/alfa-wolf-logo.png?v=<?= $wolfLogoVer ?>" alt="ALFA WOLF SQUAD — ALPHA PERFORMANCE" class="h-40 sm:h-44 w-auto mx-auto object-contain select-none">
+            <h1 class="text-2xl font-extrabold tracking-[0.12em] font-display text-white mt-1">ALFA WOLF SQUAD</h1>
+            <div class="w-16 h-0.5 bg-gradient-to-r from-transparent via-sky-400 to-transparent mx-auto my-2.5"></div>
+            <blockquote class="max-w-[330px] mx-auto px-3 py-2 border-l-2 border-r-2 border-sky-400/35 bg-white/[0.025] rounded-lg">
+                <p class="text-[11.5px] leading-relaxed font-medium italic text-slate-200">&ldquo;The price of being a sheep is boredom.<br>The price of being a wolf is loneliness.<br>Choose one or the other with great care.&rdquo;</p>
+                <footer class="text-[10px] font-semibold tracking-[0.12em] uppercase text-sky-400 mt-1.5">&mdash; Hugh MacLeod</footer>
+            </blockquote>
+            <p class="text-[10.5px] text-slate-400 mt-3">Command Center Telesales Oxygen.id &bull; laporantelesalesoxygen.my.id</p>
         </div>
         <div class="p-7">
             <div id="login-error" class="hidden mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"></div>
