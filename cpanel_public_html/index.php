@@ -172,21 +172,19 @@ $bootState = [
     </div>
 </div>
 
+<?php
+$wolfLogoVer = @filemtime(__DIR__ . '/assets/alfa-wolf-logo.png') ?: time();
+$wolfIconVer = @filemtime(__DIR__ . '/assets/alfa-wolf-icon.png') ?: time();
+?>
 <!-- LOGIN VIEW -->
-<div id="login-view" class="min-h-screen bg-[#0B1324] flex items-center justify-center p-4 <?= $authUser ? 'hidden' : '' ?>">
-    <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl border border-slate-200 overflow-hidden">
-        <div class="bg-gradient-to-br from-[#0B1324] via-[#132242] to-[#0E3A5F] px-7 py-7 text-white text-center relative">
-            <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-sky-500/15 border border-sky-400/30 mb-3">
-                <!-- Logo SVG Geometris Original ALFA WOLF SQUAD -->
-                <svg viewBox="0 0 64 64" class="w-11 h-11" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="ALFA WOLF SQUAD">
-                    <path d="M12 10L24 22L32 16L40 22L52 10L48 34L32 54L16 34L12 10Z" fill="#0F172A" stroke="#38BDF8" stroke-width="2.5" stroke-linejoin="round"/>
-                    <path d="M20 28L28 31L24 36L20 28Z" fill="#FBBF24"/>
-                    <path d="M44 28L36 31L40 36L44 28Z" fill="#FBBF24"/>
-                    <path d="M26 40L32 45L38 40L32 52L26 40Z" fill="#38BDF8"/>
-                </svg>
-            </div>
-            <h1 class="text-xl font-extrabold tracking-tight font-display">ALFA WOLF SQUAD</h1>
-            <p class="text-xs text-sky-200 mt-1">Command Center Telesales Oxygen.id &bull; laporantelesalesoxygen.my.id</p>
+<div id="login-view" class="min-h-screen bg-[#05070B] flex items-center justify-center p-4 <?= $authUser ? 'hidden' : '' ?>">
+    <div class="max-w-md w-full bg-white rounded-3xl shadow-2xl border border-slate-700/50 overflow-hidden">
+        <div class="bg-[radial-gradient(circle_at_50%_30%,#1A2230_0%,#080A0E_58%,#030406_100%)] px-7 pt-6 pb-6 text-white text-center relative border-b border-sky-500/30">
+            <img src="assets/alfa-wolf-logo.png?v=<?= $wolfLogoVer ?>" alt="ALFA WOLF SQUAD — ALPHA PERFORMANCE" class="h-44 sm:h-48 w-auto mx-auto object-contain select-none mix-blend-lighten drop-shadow-[0_8px_24px_rgba(14,165,233,0.25)]">
+            <h1 class="text-2xl font-extrabold tracking-[0.12em] font-display text-white mt-2">ALFA WOLF SQUAD</h1>
+            <div class="w-16 h-0.5 bg-gradient-to-r from-transparent via-sky-400 to-transparent mx-auto my-2"></div>
+            <p class="text-[11px] font-bold tracking-[0.12em] uppercase text-sky-300">Satu Komando &bull; Satu Target &bull; Juara Tanpa Kompromi</p>
+            <p class="text-[11px] text-slate-400 mt-1.5">Command Center Telesales Oxygen.id &bull; laporantelesalesoxygen.my.id</p>
         </div>
         <div class="p-7">
             <div id="login-error" class="hidden mb-4 p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-semibold"></div>
@@ -226,14 +224,7 @@ $bootState = [
     <!-- SIDEBAR NAVY GELAP (#0B1324) -->
     <aside id="sidebar" class="fixed lg:static inset-y-0 left-0 z-50 w-72 bg-[#0B1324] text-slate-200 flex flex-col transform -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0">
         <div class="px-5 py-5 border-b border-slate-800/80 flex items-center gap-3">
-            <div class="w-10 h-10 rounded-xl bg-sky-500/15 border border-sky-400/30 flex items-center justify-center shrink-0">
-                <svg viewBox="0 0 64 64" class="w-7 h-7" fill="none" xmlns="http://www.w3.org/2000/svg">
-                    <path d="M12 10L24 22L32 16L40 22L52 10L48 34L32 54L16 34L12 10Z" fill="#0F172A" stroke="#38BDF8" stroke-width="3" stroke-linejoin="round"/>
-                    <path d="M20 28L28 31L24 36L20 28Z" fill="#FBBF24"/>
-                    <path d="M44 28L36 31L40 36L44 28Z" fill="#FBBF24"/>
-                    <path d="M26 40L32 45L38 40L32 52L26 40Z" fill="#38BDF8"/>
-                </svg>
-            </div>
+            <img src="assets/alfa-wolf-icon.png?v=<?= $wolfIconVer ?>" alt="ALFA WOLF SQUAD" class="w-10 h-10 rounded-xl object-cover border border-slate-600/70 shadow-md shrink-0">
             <div class="min-w-0">
                 <div class="text-sm font-extrabold text-white tracking-wide font-display truncate">ALFA WOLF SQUAD</div>
                 <div class="text-[11px] text-sky-400 font-semibold truncate">Command Center Oxygen.id</div>
