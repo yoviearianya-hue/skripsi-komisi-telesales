@@ -7,12 +7,24 @@
 
 require_once __DIR__ . '/_init.php';
 require_once __DIR__ . '/../lib/komisi_service.php';
+require_once __DIR__ . '/../lib/portal_sa_sync.php';
 
 $u = require_api_auth();
 $pdo = db_require();
 $method = strtoupper($_SERVER['REQUEST_METHOD'] ?? 'GET');
 
 if ($method === 'GET') {
+    $portalPoolPath = dirname(__DIR__) . '/uploads/prospect_pool.json.gz';
+    // Lazy auto-sync SEKALI saja ketika sales_active masih kosong & belum pernah ada riwayat sync/upload/rollback!
+    $saCountNow = (int)$pdo->query('SELECT COUNT(*) FROM sales_active')->fetchColumn();
+    $autoSynced = null;
+    if ($saCountNow === 0 && is_file($portalPoolPath)) {
+        $hasHistory = (int)$pdo->query("SELECT COUNT(*) FROM audit_logs WHERE action IN ('PORTAL_SA_SYNC','ROLLBACK_BATCH','SA_UPLOAD_BATCH_CHUNK')")->fetchColumn();
+        if ($hasHistory === 0) {
+            $autoSynced = sync_sales_active_from_portal_pool($pdo, $portalPoolPath, !empty($u['user_id']) ? (int)$u['user_id'] : null);
+        }
+    }
+
     $params = [
         'period_month'  => $_GET['period_month'] ?? current_month_wib(),
         'date_basis'    => $_GET['date_basis'] ?? 'active_date',
@@ -25,9 +37,14 @@ if ($method === 'GET') {
         $params['staff_user_id'] = (int)$u['user_id'];
     }
     $res = hitung_rekap_sa_komisi($pdo, $params);
+    $res['portal_pool_available'] = is_file($portalPoolPath);
+    if ($autoSynced !== null) {
+        $res['auto_synced_from_portal'] = $autoSynced;
+    }
     if ($u['role'] !== 'admin') {
-        // Staff tidak melihat daftar batch upload lengkap admin
         $res['batches'] = [];
+        // Jangan bocorkan angka/tier leader tim ke tampilan Staff
+        unset($res['summary']['leader_komisi']);
     }
     json_response(true, $res);
 }
@@ -45,6 +62,15 @@ if ($method === 'PUT' || $method === 'POST') {
     }
 
     $action = (string)($body['action'] ?? 'save_config');
+    if ($action === 'sync_from_portal') {
+        $portalPoolPath = dirname(__DIR__) . '/uploads/prospect_pool.json.gz';
+        $sr = sync_sales_active_from_portal_pool($pdo, $portalPoolPath, !empty($u['user_id']) ? (int)$u['user_id'] : null);
+        if (empty($sr['ok'])) {
+            json_response(false, $sr, (string)$sr['message'], ['portal_sync' => 'failed'], 422);
+        }
+        json_response(true, $sr, (string)$sr['message']);
+    }
+
     $curCfg = ambil_commission_config($pdo, $periodMonth);
 
     if ($action === 'toggle_lock') {

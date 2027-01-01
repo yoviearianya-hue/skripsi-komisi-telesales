@@ -341,6 +341,9 @@ function hitung_rekap_sa_komisi(PDO $pdo, array $params): array
 
     $leaderKom = hitung_komisi_leader_resmi($sumSa, $sumRevFp);
     $lastUpload = $pdo->query('SELECT MAX(uploaded_at) FROM upload_batches')->fetchColumn();
+    $mExprAvail = db_month_expr($dateBasis);
+    $availRows = $pdo->query("SELECT DISTINCT {$mExprAvail} AS pm FROM sales_active WHERE {$dateBasis} IS NOT NULL ORDER BY pm DESC")->fetchAll(PDO::FETCH_COLUMN);
+    $availableMonths = array_values(array_filter(array_map('strval', $availRows), static fn($m) => preg_match('/^\d{4}-\d{2}$/', $m)));
     $batches = $pdo->query(
         'SELECT b.*, u.full_name AS uploaded_by_name
          FROM upload_batches b
@@ -349,14 +352,16 @@ function hitung_rekap_sa_komisi(PDO $pdo, array $params): array
     )->fetchAll();
 
     return [
-        'period_month'       => $periodMonth,
-        'date_basis'         => $dateBasis,
-        'hari_berjalan'      => $hariBerjalan,
-        'total_hari'         => $totalHari,
-        'sisa_hari'          => $sisaHari,
-        'target_persen_mtd'  => $targetPersenMtd,
-        'config'             => $cfg,
-        'last_sa_upload_wib' => $lastUpload ?: null,
+        'period_month'           => $periodMonth,
+        'date_basis'             => $dateBasis,
+        'hari_berjalan'          => $hariBerjalan,
+        'total_hari'             => $totalHari,
+        'sisa_hari'              => $sisaHari,
+        'target_persen_mtd'      => $targetPersenMtd,
+        'config'                 => $cfg,
+        'last_sa_upload_wib'     => $lastUpload ?: null,
+        'available_months'       => $availableMonths,
+        'latest_available_month' => $availableMonths[0] ?? null,
         'summary' => [
             'total_target_all' => $sumTarget,
             'total_sa'         => $sumSa,

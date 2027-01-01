@@ -1393,10 +1393,20 @@
         const isAdm = state.user.role === 'admin';
         const q = `period_month=${encodeURIComponent(state.filters.month)}&date_basis=${encodeURIComponent(state.filters.saBasis)}&hari_berjalan=${encodeURIComponent(state.filters.saHari)}`;
         const res = await api(`api/sa_komisi.php?${q}`);
-        const d = res.data;
+        let d = res.data;
+        if (!state.filters.saUserPickedMonth && Number(d.summary.total_sa || 0) === 0 && d.latest_available_month && d.latest_available_month !== d.period_month) {
+            state.filters.month = d.latest_available_month;
+            state.filters.saUserPickedMonth = true;
+            const daysInTarget = new Date(Number(d.latest_available_month.slice(0, 4)), Number(d.latest_available_month.slice(5, 7)), 0).getDate();
+            state.filters.saHari = daysInTarget;
+            const q2 = `period_month=${encodeURIComponent(state.filters.month)}&date_basis=${encodeURIComponent(state.filters.saBasis)}&hari_berjalan=${encodeURIComponent(state.filters.saHari)}`;
+            d = (await api(`api/sa_komisi.php?${q2}`)).data;
+        }
         const cfg = d.config;
         const sum = d.summary;
+        const availMonths = d.available_months || [];
         const locked = Number(cfg.is_locked) === 1;
+        const myAgentRow = !isAdm && (d.agent_rows || []).length ? d.agent_rows[0] : null;
         updateHeaderBadge(d.last_sa_upload_wib);
 
         root.innerHTML = `
@@ -1421,11 +1431,12 @@
                     </div>
                     <button id="sa-apply-btn" type="button" class="h-[40px] px-4 rounded-xl bg-sky-600 text-white text-xs font-bold">Hitung Ulang</button>
                 </div>
-                <div class="flex items-center gap-2">
+                <div class="flex flex-wrap items-center gap-2">
                     <span class="px-3 py-1.5 rounded-xl text-xs font-bold ${locked ? 'bg-rose-100 text-rose-800 border border-rose-200' : 'bg-emerald-100 text-emerald-800 border border-emerald-200'}">
                         ${locked ? 'Periode TERKUNCI (Tutup Buku)' : 'Periode Terbuka'}
                     </span>
                     ${isAdm ? `
+                        ${d.portal_pool_available ? `<button id="sa-portal-sync-btn" type="button" class="h-[40px] px-3.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold">Sync Portal 11 Leader</button>` : ''}
                         <button id="sa-lock-btn" type="button" class="h-[40px] px-4 rounded-xl ${locked ? 'bg-amber-500 text-slate-950' : 'bg-slate-900 text-white'} text-xs font-bold">
                             ${locked ? 'Buka Kunci Periode' : 'Kunci / Tutup Buku'}
                         </button>
@@ -1436,10 +1447,24 @@
                 </div>
             </div>
 
+            ${availMonths.length && Number(sum.total_sa || 0) === 0 ? `
+                <div class="bg-sky-50 border border-sky-200 text-sky-900 rounded-2xl px-4 py-3 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <span>Belum ada transaksi SA untuk periode <b>${esc(d.period_month)}</b>. Data tersedia pada bulan:</span>
+                    <div class="flex flex-wrap gap-1.5">
+                        ${availMonths.map((m) => `<button type="button" class="sa-quick-month px-3 py-1 rounded-lg bg-sky-600 hover:bg-sky-700 text-white font-bold" data-month="${esc(m)}">${esc(m)}</button>`).join('')}
+                    </div>
+                </div>
+            ` : (availMonths.length > 1 ? `
+                <div class="flex flex-wrap items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                    <span>Bulan tersedia:</span>
+                    ${availMonths.map((m) => `<button type="button" class="sa-quick-month px-2.5 py-1 rounded-lg border transition ${m === d.period_month ? 'bg-slate-900 text-white border-slate-900' : 'bg-white hover:bg-sky-50 text-slate-700 border-slate-300'}" data-month="${esc(m)}">${esc(m)}</button>`).join('')}
+                </div>
+            ` : '')}
+
             <!-- 4 KPI SA & Komisi -->
             <div class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
                 <div class="bg-white rounded-2xl border border-slate-200 p-4 border-l-4 border-l-sky-600 shadow-sm">
-                    <div class="text-[11px] font-bold uppercase text-slate-500">SA Tim / Target (${d.target_persen_mtd}% MTD)</div>
+                    <div class="text-[11px] font-bold uppercase text-slate-500">${isAdm ? 'SA Tim' : 'SA Anda'} / Target (${d.target_persen_mtd}% MTD)</div>
                     <div class="text-2xl font-extrabold text-slate-900 mt-1 font-display">${sum.total_sa} / ${sum.total_target_all}</div>
                     <div class="text-xs font-bold mt-1 ${sum.persen >= d.target_persen_mtd ? 'text-emerald-600' : 'text-rose-600'}">Pencapaian ${sum.persen}% (Gap ${sum.gap_sa})</div>
                 </div>
@@ -1449,15 +1474,23 @@
                     <div class="text-xs text-slate-500 mt-1">Gross: ${fmtRp(sum.total_gross)}</div>
                 </div>
                 <div class="bg-white rounded-2xl border border-slate-200 p-4 border-l-4 border-l-amber-500 shadow-sm">
-                    <div class="text-[11px] font-bold uppercase text-slate-500">Estimasi Komisi Staff</div>
+                    <div class="text-[11px] font-bold uppercase text-slate-500">${isAdm ? 'Estimasi Komisi Staff' : 'Estimasi Komisi Anda'}</div>
                     <div class="text-xl font-extrabold text-amber-700 mt-1 font-display">${fmtRp(sum.total_komisi_agent)}</div>
-                    <div class="text-xs text-slate-500 mt-1">Yearly: ${sum.total_yearly} subs</div>
+                    <div class="text-xs text-slate-500 mt-1">Yearly: ${sum.total_yearly} subs${myAgentRow ? ` (FP: ${fmtRp(myAgentRow.insentif_fp)})` : ''}</div>
                 </div>
-                <div class="bg-white rounded-2xl border border-slate-200 p-4 border-l-4 border-l-indigo-600 shadow-sm">
-                    <div class="text-[11px] font-bold uppercase text-slate-500">Insentif Leader (Tim)</div>
-                    <div class="text-xl font-extrabold text-indigo-700 mt-1 font-display">${fmtRp(sum.leader_komisi ? sum.leader_komisi.insentif_leader : 0)}</div>
-                    <div class="text-xs text-slate-500 mt-1">${esc(sum.leader_komisi ? sum.leader_komisi.tier_komisi : 'Tier 0 (0%)')}</div>
-                </div>
+                ${isAdm ? `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 border-l-4 border-l-indigo-600 shadow-sm">
+                        <div class="text-[11px] font-bold uppercase text-slate-500">Insentif Leader (Tim)</div>
+                        <div class="text-xl font-extrabold text-indigo-700 mt-1 font-display">${fmtRp(sum.leader_komisi ? sum.leader_komisi.insentif_leader : 0)}</div>
+                        <div class="text-xs text-slate-500 mt-1">${esc(sum.leader_komisi ? sum.leader_komisi.tier_komisi : 'Tier 0 (0%)')}</div>
+                    </div>
+                ` : `
+                    <div class="bg-white rounded-2xl border border-slate-200 p-4 border-l-4 border-l-indigo-600 shadow-sm">
+                        <div class="text-[11px] font-bold uppercase text-slate-500">Bonus Yearly &amp; Tier Anda</div>
+                        <div class="text-xl font-extrabold text-indigo-700 mt-1 font-display">${fmtRp(myAgentRow ? myAgentRow.insentif_yearly : 0)}</div>
+                        <div class="text-xs text-slate-500 mt-1">${esc(myAgentRow ? myAgentRow.tier_komisi : 'Tier 0 (0%)')} &bull; Rp 200rb/subs Yearly</div>
+                    </div>
+                `}
             </div>
 
             ${isAdm ? `
@@ -1604,10 +1637,40 @@
 
         document.getElementById('sa-apply-btn').addEventListener('click', () => {
             state.filters.month = document.getElementById('sa-month').value;
+            state.filters.saUserPickedMonth = true;
             state.filters.saBasis = document.getElementById('sa-basis').value;
             state.filters.saHari = Number(document.getElementById('sa-hari').value || 1);
             renderCurrentPage();
         });
+        document.querySelectorAll('.sa-quick-month').forEach((b) => {
+            b.addEventListener('click', () => {
+                const m = b.dataset.month;
+                state.filters.month = m;
+                state.filters.saUserPickedMonth = true;
+                const dInM = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
+                const nowM = (BOOT.month_wib || '');
+                state.filters.saHari = (m === nowM) ? Number((BOOT.today_wib || '').slice(8, 10) || 1) : dInM;
+                renderCurrentPage();
+            });
+        });
+        const portalSyncBtn = document.getElementById('sa-portal-sync-btn');
+        if (portalSyncBtn) {
+            portalSyncBtn.addEventListener('click', async () => {
+                portalSyncBtn.disabled = true;
+                portalSyncBtn.textContent = 'Menyinkronkan...';
+                try {
+                    const r = await api('api/sa_komisi.php', { method: 'POST', body: JSON.stringify({ action: 'sync_from_portal' }) });
+                    toast(r.message || 'Sync SA dari Portal selesai!', 'success');
+                    state.filters.saUserPickedMonth = false;
+                    renderCurrentPage();
+                } catch (err) {
+                    toast(err.message, 'error');
+                } finally {
+                    portalSyncBtn.disabled = false;
+                    portalSyncBtn.textContent = 'Sync Portal 11 Leader';
+                }
+            });
+        }
 
         if (isAdm) {
             document.getElementById('sa-lock-btn').addEventListener('click', async () => {
