@@ -1143,9 +1143,10 @@
     async function renderProgres(root) {
         const isAdm = state.user.role === 'admin';
         const rekapMonth = state.filters.rekapMonth || 'all';
+        const rekapSource = state.filters.rekapSource || 'qiscus';
         const [res, rkRes] = await Promise.all([
             api(`api/progres.php?${periodQueryParams()}`),
-            api(`api/rekap_remarks.php?period_month=${encodeURIComponent(rekapMonth)}`).catch(() => ({ data: { rows: [], totals: {}, available_months: [], scope: isAdm ? 'all_staff' : 'self_only', last_synced_wib: null, source_url: '' } })),
+            api(`api/rekap_remarks.php?source=${encodeURIComponent(rekapSource)}&period_month=${encodeURIComponent(rekapMonth)}`).catch(() => ({ data: { rows: [], totals: {}, available_months: [], scope: isAdm ? 'all_staff' : 'self_only', source: rekapSource, source_label: '', source_title: 'Laporan Resmi: REKAP REMARKS', private_bridge_enabled: false, last_synced_wib: null, source_url: '' } })),
         ]);
         const d = res.data;
         const rk = rkRes.data || {};
@@ -1247,12 +1248,19 @@
                 <div class="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
                     <div>
                         <div class="font-bold text-sm text-slate-900 font-display flex flex-wrap items-center gap-2">
-                            <span>Laporan Resmi: REKAP REMARKS 1 BULAN (GSheet gid=972519136)</span>
+                            <span>${esc(rk.source_title || 'Laporan Resmi: REKAP REMARKS 1 BULAN')}</span>
                             <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${rk.scope === 'all_staff' ? 'bg-sky-100 text-sky-800' : 'bg-emerald-100 text-emerald-800'}">
                                 ${rk.scope === 'all_staff' ? 'Admin: Semua Staff' : 'Staff: Data Anda Sendiri'}
                             </span>
+                            <span class="px-2 py-0.5 rounded-full text-[10px] font-extrabold ${rk.private_bridge_enabled ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'}">
+                                ${rk.private_bridge_enabled ? 'Private Bridge Aktif' : 'Private Bridge Belum Aktif'}
+                            </span>
                         </div>
-                        <div class="text-[11px] text-slate-500 mt-0.5">
+                        <div class="flex flex-wrap items-center gap-1.5 mt-2">
+                            <button type="button" class="rk-src-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border ${rekapSource === 'qiscus' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}" data-src="qiscus">Qiscus (gid=972519136)</button>
+                            <button type="button" class="rk-src-btn px-2.5 py-1 rounded-lg text-[11px] font-bold border ${rekapSource === 'wa_ads' ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-300 hover:bg-slate-50'}" data-src="wa_ads">WA Ads Kantor (gid=2007179006)</button>
+                        </div>
+                        <div class="text-[11px] text-slate-500 mt-1.5">
                             Sync terakhir: <b>${esc(rk.last_synced_wib || 'Belum disinkronkan')}</b>
                             ${rk.source_url ? ` &bull; <a href="${esc(rk.source_url)}" target="_blank" rel="noopener" class="text-sky-700 font-semibold hover:underline">Buka Tab Sheet &nearr;</a>` : ''}
                         </div>
@@ -1262,7 +1270,7 @@
                             <option value="all" ${rekapMonth === 'all' ? 'selected' : ''}>Semua Bulan (${(rk.available_months || []).length})</option>
                             ${(rk.available_months || []).map((m) => `<option value="${esc(m)}" ${rekapMonth === m ? 'selected' : ''}>${esc(m)}</option>`).join('')}
                         </select>
-                        ${isAdm ? `<button id="rk-sync-btn" type="button" class="h-[36px] px-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold">Sync Rekap Remarks</button>` : ''}
+                        ${isAdm ? `<button id="rk-sync-btn" type="button" class="h-[36px] px-3.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold">Sync ${rekapSource === 'wa_ads' ? 'WA Ads Kantor' : 'Rekap Qiscus'}</button>` : ''}
                     </div>
                 </div>
                 <div class="overflow-x-auto">
@@ -1333,6 +1341,13 @@
             </div>
         `;
         bindFilterBar(() => renderCurrentPage());
+        document.querySelectorAll('.rk-src-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                state.filters.rekapSource = btn.dataset.src || 'qiscus';
+                state.filters.rekapMonth = 'all';
+                renderCurrentPage();
+            });
+        });
         const rkSel = document.getElementById('rk-month-filter');
         if (rkSel) {
             rkSel.addEventListener('change', (e) => {
@@ -1343,17 +1358,18 @@
         const rkBtn = document.getElementById('rk-sync-btn');
         if (rkBtn) {
             rkBtn.addEventListener('click', async () => {
+                const origTxt = rkBtn.textContent;
                 rkBtn.disabled = true;
                 rkBtn.textContent = 'Menarik GSheet...';
                 try {
-                    const r = await api('api/rekap_remarks.php', { method: 'POST', body: JSON.stringify({ action: 'sync' }) });
+                    const r = await api('api/rekap_remarks.php', { method: 'POST', body: JSON.stringify({ action: 'sync', source: rekapSource }) });
                     toast(r.message || 'Rekap Remarks berhasil disinkronkan.', 'success');
                     renderCurrentPage();
                 } catch (err) {
                     toast(err.message, 'error');
                 } finally {
                     rkBtn.disabled = false;
-                    rkBtn.textContent = 'Sync Rekap Remarks';
+                    rkBtn.textContent = origTxt;
                 }
             });
         }
@@ -2828,8 +2844,8 @@
             if (fixTypoBtn) fixTypoBtn.classList.toggle('hidden', !isAdmin);
             if (twoWayBox) {
                 twoWayBox.innerHTML = twoWay
-                    ? '<span class="text-emerald-700 font-bold">Sync 2-Arah AKTIF:</span> Setiap input/edit/TMS/hapus otomatis dikirim ke tab Google Sheet staff.'
-                    : '<span class="text-amber-700 font-bold">Mode 1-Arah (GSheet &rarr; Sistem):</span> Untuk auto-push Sistem &rarr; GSheet &amp; auto-edit real-time, pasang Apps Script sesuai <code>GSHEET_TWO_WAY_SYNC_SETUP.md</code>.';
+                    ? '<span class="text-emerald-700 font-bold">Private Bridge &amp; Sync 2-Arah AKTIF:</span> Google Sheet boleh tetap <b>Dibatasi (Private)</b> &mdash; tarik &amp; push otomatis berjalan aman lewat secret token.'
+                    : '<span class="text-amber-700 font-bold">Private Bridge Belum Aktif:</span> Pasang 1 Apps Script sesuai <code>GSHEET_TWO_WAY_SYNC_SETUP.md</code> agar kedua Google Sheet tetap <b>Dibatasi (Private)</b> namun tetap bisa sync otomatis 1 klik (tanpa buka publik).';
             }
             document.getElementById('lead-sync-modal').classList.remove('hidden');
         } catch (err) {

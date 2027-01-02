@@ -34,9 +34,10 @@ if ($method === 'GET') {
         $staff = $st->fetchAll();
     }
     json_response(true, [
-        'default_gsheet_ref' => DEFAULT_GSHEET_REF,
-        'two_way_enabled'    => gsheet_push_configured(),
-        'staff'              => $staff,
+        'default_gsheet_ref'     => DEFAULT_GSHEET_REF,
+        'two_way_enabled'        => gsheet_push_configured(),
+        'private_bridge_enabled' => gsheet_push_configured(),
+        'staff'                  => $staff,
     ]);
 }
 
@@ -168,41 +169,14 @@ if ($action === 'sync_url') {
     if ($exportUrl === null) {
         json_response(false, null, 'Link Google Sheet belum valid atau belum diisi.', ['gsheet_url' => 'invalid'], 422);
     }
-    if (!function_exists('curl_init')) {
-        json_response(false, null, 'Ekstensi PHP cURL tidak aktif di server.', ['curl' => 'missing'], 500);
+    $fetch = gsheet_fetch_csv_smart($rawUrl, 45, 'AlphaWolfSquad-GSheetSync/1.0');
+    if (empty($fetch['ok'])) {
+        json_response(false, null, (string)$fetch['message'], ['gsheet' => (string)($fetch['reason'] ?? 'failed')], (int)($fetch['code'] ?? 422));
     }
+    $csvBody = (string)$fetch['csv'];
+    $syncMode = (string)($fetch['mode'] ?? 'public_viewer');
 
-    $ch = curl_init($exportUrl);
-    curl_setopt_array($ch, [
-        CURLOPT_RETURNTRANSFER => true,
-        CURLOPT_FOLLOWLOCATION => true,
-        CURLOPT_MAXREDIRS      => 5,
-        CURLOPT_TIMEOUT        => 45,
-        CURLOPT_USERAGENT      => 'AlfaWolfSquad-GSheetSync/1.0',
-    ]);
-    $csvBody = curl_exec($ch);
-    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-    $contentType = strtolower((string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE));
-    $curlErr = curl_error($ch);
-    curl_close($ch);
-
-    if ($csvBody === false || $curlErr !== '') {
-        json_response(false, null, "Gagal menghubungi Google Sheets: {$curlErr}", ['gsheet' => 'network'], 502);
-    }
-    if ($httpCode === 401 || $httpCode === 403 || str_contains($contentType, 'text/html') || str_contains(substr((string)$csvBody, 0, 400), 'ServiceLogin')) {
-        json_response(
-            false,
-            null,
-            'Google Sheet masih Private (HTTP ' . $httpCode . '). Ubah pengaturan Bagikan -> Akses Umum -> "Siapa saja yang memiliki link: Pelihat", ATAU download sebagai .xlsx/.csv lalu gunakan Import File di bawah.',
-            ['gsheet' => 'private'],
-            422
-        );
-    }
-    if ($httpCode < 200 || $httpCode >= 300) {
-        json_response(false, null, "Google Sheet mengembalikan HTTP {$httpCode}. Pastikan URL & gid tab benar.", ['gsheet' => 'http_' . $httpCode], 502);
-    }
-
-    $parsedRows = parse_csv_to_assoc((string)$csvBody);
+    $parsedRows = parse_csv_to_assoc($csvBody);
     unset($csvBody);
     if (empty($parsedRows)) {
         json_response(false, null, 'Tidak ada baris data terbaca dari tab Google Sheet tersebut.', ['gsheet' => 'empty'], 422);
@@ -222,12 +196,15 @@ if ($action === 'sync_url') {
         json_response(false, null, 'Gagal menyimpan data sync: ' . $e->getMessage(), ['db' => 'error'], 500);
     }
 
+    $res['sync_mode'] = $syncMode;
     write_audit_log($pdo, $actorId, 'LEAD_GSHEET_SYNC', 'users', (string)$targetAgentId, [
         'username' => $agRow['username'],
+        'mode' => $syncMode,
         'filter_month' => $filterMonth !== '' ? $filterMonth : 'ALL',
         'added' => $res['added'], 'updated' => $res['updated'], 'unchanged' => $res['unchanged'], 'skipped' => $res['skipped'],
     ]);
-    json_response(true, $res, "Sync GSheet {$agRow['full_name']} selesai: +{$res['added']} baru, {$res['updated']} update, {$res['unchanged']} tetap, {$res['skipped']} dilewati.");
+    $modeLabel = $syncMode === 'private_bridge' ? ' [Private Bridge]' : '';
+    json_response(true, $res, "Sync GSheet {$agRow['full_name']}{$modeLabel} selesai: +{$res['added']} baru, {$res['updated']} update, {$res['unchanged']} tetap, {$res['skipped']} dilewati.");
 }
 
 if ($action === 'import_chunk') {

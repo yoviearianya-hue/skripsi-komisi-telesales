@@ -79,6 +79,99 @@ function gsheet_send_payload(array $payload, int $timeoutSec = 6): array
     ];
 }
 
+function gsheet_extract_id_and_gid(string $rawUrl): ?array
+{
+    $url = trim($rawUrl);
+    if (!preg_match('#^https://docs\.google\.com/spreadsheets/d/([A-Za-z0-9_-]+)#i', $url, $m)) {
+        return null;
+    }
+    $gid = '0';
+    if (preg_match('/[?&#]gid=(\d+)/', $url, $mg)) {
+        $gid = $mg[1];
+    }
+    return ['spreadsheet_id' => $m[1], 'gid' => $gid];
+}
+
+/**
+ * Tarik CSV dari Google Sheet PRIVATE (Dibatasi) melalui Private Bridge Apps Script.
+ */
+function gsheet_fetch_private_csv(string $spreadsheetId, string $gid, int $timeoutSec = 45): array
+{
+    $res = gsheet_send_payload([
+        'action'         => 'read_csv',
+        'spreadsheet_id' => $spreadsheetId,
+        'gid'            => $gid,
+    ], $timeoutSec);
+
+    if (empty($res['sent'])) {
+        return [
+            'ok'      => false,
+            'code'    => ($res['reason'] ?? '') === 'not_configured' ? 503 : 502,
+            'reason'  => (string)($res['reason'] ?? 'remote_error'),
+            'message' => 'Gagal membaca via Private Bridge: ' . (string)($res['error'] ?? $res['reason'] ?? 'unknown'),
+        ];
+    }
+    $data = is_array($res['data'] ?? null) ? $res['data'] : [];
+    $csv = (string)($data['csv'] ?? '');
+    return [
+        'ok'         => true,
+        'csv'        => $csv,
+        'mode'       => 'private_bridge',
+        'sheet_name' => (string)($data['sheet_name'] ?? ''),
+    ];
+}
+
+/**
+ * Unified CSV fetcher:
+ * 1) Jika GSHEET_WEBHOOK_URL + GSHEET_WEBHOOK_SECRET sudah diisi -> pakai Private Bridge (Google Sheet tetap 100% Dibatasi/Private!).
+ * 2) Jika belum diisi -> fallback baca export CSV publik; bila HTTP 401/403 beri panduan pasang Private Bridge.
+ */
+function gsheet_fetch_csv_smart(string $rawUrl, int $timeoutSec = 45, string $userAgent = 'AlphaWolfSquad-GSheetSync/1.0'): array
+{
+    $meta = gsheet_extract_id_and_gid($rawUrl);
+    if ($meta === null) {
+        return ['ok' => false, 'code' => 422, 'reason' => 'invalid_url', 'message' => 'Format link Google Sheet tidak valid. Contoh: https://docs.google.com/spreadsheets/d/.../edit?gid=...'];
+    }
+
+    if (gsheet_push_configured()) {
+        return gsheet_fetch_private_csv($meta['spreadsheet_id'], $meta['gid'], $timeoutSec);
+    }
+
+    if (!function_exists('curl_init')) {
+        return ['ok' => false, 'code' => 500, 'reason' => 'curl_missing', 'message' => 'Ekstensi PHP cURL tidak aktif di server.'];
+    }
+    $exportUrl = 'https://docs.google.com/spreadsheets/d/' . $meta['spreadsheet_id'] . '/export?format=csv&gid=' . $meta['gid'];
+    $ch = curl_init($exportUrl);
+    curl_setopt_array($ch, [
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => true,
+        CURLOPT_MAXREDIRS      => 5,
+        CURLOPT_TIMEOUT        => $timeoutSec,
+        CURLOPT_USERAGENT      => $userAgent,
+    ]);
+    $csvBody = curl_exec($ch);
+    $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
+    $contentType = strtolower((string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE));
+    $curlErr = curl_error($ch);
+    curl_close($ch);
+
+    if ($csvBody === false || $curlErr !== '') {
+        return ['ok' => false, 'code' => 502, 'reason' => 'network', 'message' => "Gagal menghubungi Google Sheets: {$curlErr}"];
+    }
+    if ($httpCode === 401 || $httpCode === 403 || str_contains($contentType, 'text/html') || str_contains(substr((string)$csvBody, 0, 400), 'ServiceLogin')) {
+        return [
+            'ok'      => false,
+            'code'    => 422,
+            'reason'  => 'private',
+            'message' => 'Google Sheet masih Private/Dibatasi (HTTP ' . $httpCode . ') & Private Bridge belum diaktifkan. Pasang Apps Script sesuai GSHEET_TWO_WAY_SYNC_SETUP.md agar sheet tetap 100% Private namun tetap bisa sync otomatis, ATAU import manual file .xlsx/.csv di Opsi 2.',
+        ];
+    }
+    if ($httpCode < 200 || $httpCode >= 300) {
+        return ['ok' => false, 'code' => 502, 'reason' => 'http_' . $httpCode, 'message' => "Google Sheet mengembalikan HTTP {$httpCode}. Pastikan URL & gid tab benar."];
+    }
+    return ['ok' => true, 'csv' => (string)$csvBody, 'mode' => 'public_viewer', 'sheet_name' => ''];
+}
+
 function gsheet_row_payload_from_lead(array $lead): array
 {
     return [

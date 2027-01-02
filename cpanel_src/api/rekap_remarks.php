@@ -8,6 +8,7 @@
 
 require_once __DIR__ . '/_init.php';
 require_once __DIR__ . '/../lib/lead_sync_helpers.php';
+require_once __DIR__ . '/../lib/gsheet_push.php';
 
 $u = require_api_auth();
 $pdo = db_require();
@@ -17,11 +18,44 @@ const REKAP_REMARKS_GID = '972519136';
 const REKAP_REMARKS_SHEET_ID = '1-j9gP-S0OozbFO7LgRgcyb_GEuj670MKWvYgyX3XmIM';
 const REKAP_REMARKS_URL = 'https://docs.google.com/spreadsheets/d/1-j9gP-S0OozbFO7LgRgcyb_GEuj670MKWvYgyX3XmIM/edit?gid=972519136#gid=972519136';
 
-function ensure_rekap_remarks_table(PDO $pdo): void
+const REKAP_SOURCES = [
+    'qiscus' => [
+        'label'    => 'Qiscus (gid=972519136)',
+        'title'    => 'Laporan Resmi: REKAP REMARKS 1 BULAN (Qiscus)',
+        'table'    => 'rekap_remarks_monthly',
+        'sheet_id' => REKAP_REMARKS_SHEET_ID,
+        'gid'      => REKAP_REMARKS_GID,
+        'url'      => REKAP_REMARKS_URL,
+    ],
+    'wa_ads' => [
+        'label'    => 'WA Ads Kantor (gid=2007179006)',
+        'title'    => 'Laporan Resmi: REKAP REMARKS — WA ADS KANTOR',
+        'table'    => 'rekap_wa_ads_monthly',
+        'sheet_id' => '102cJ8iQZDEkAkbmfW6nPG8IWpYtPOPpLCjVMspLQd-Y',
+        'gid'      => '2007179006',
+        'url'      => 'https://docs.google.com/spreadsheets/d/102cJ8iQZDEkAkbmfW6nPG8IWpYtPOPpLCjVMspLQd-Y/edit?gid=2007179006#gid=2007179006',
+    ],
+];
+
+function resolve_rekap_source(?string $raw): array
 {
+    $key = strtolower(trim((string)($raw ?? 'qiscus')));
+    if (!isset(REKAP_SOURCES[$key])) {
+        $key = 'qiscus';
+    }
+    $cfg = REKAP_SOURCES[$key];
+    $cfg['key'] = $key;
+    return $cfg;
+}
+
+function ensure_rekap_table(PDO $pdo, string $tableName): void
+{
+    if (!in_array($tableName, ['rekap_remarks_monthly', 'rekap_wa_ads_monthly'], true)) {
+        return;
+    }
     if (db_driver() === 'sqlite') {
         $pdo->exec("
-            CREATE TABLE IF NOT EXISTS rekap_remarks_monthly (
+            CREATE TABLE IF NOT EXISTS {$tableName} (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 period_month TEXT NOT NULL,
                 month_label TEXT NOT NULL,
@@ -48,8 +82,11 @@ function ensure_rekap_remarks_table(PDO $pdo): void
         ");
         return;
     }
+    $ukName = $tableName === 'rekap_wa_ads_monthly' ? 'uk_wa_ads_month_agent' : 'uk_rekap_month_agent';
+    $idxUser = $tableName === 'rekap_wa_ads_monthly' ? 'idx_wa_ads_user_month' : 'idx_rekap_user_month';
+    $idxMo = $tableName === 'rekap_wa_ads_monthly' ? 'idx_wa_ads_month' : 'idx_rekap_month';
     $pdo->exec("
-        CREATE TABLE IF NOT EXISTS `rekap_remarks_monthly` (
+        CREATE TABLE IF NOT EXISTS `{$tableName}` (
           `id` INT(11) NOT NULL AUTO_INCREMENT,
           `period_month` VARCHAR(7) NOT NULL,
           `month_label` VARCHAR(40) NOT NULL,
@@ -72,17 +109,23 @@ function ensure_rekap_remarks_table(PDO $pdo): void
           `pct_remarks` VARCHAR(20) NOT NULL DEFAULT '0,0%',
           `synced_at` DATETIME NOT NULL,
           PRIMARY KEY (`id`),
-          UNIQUE KEY `uk_rekap_month_agent` (`period_month`, `agent_key_norm`),
-          KEY `idx_rekap_user_month` (`user_id`, `period_month`),
-          KEY `idx_rekap_month` (`period_month`)
+          UNIQUE KEY `{$ukName}` (`period_month`, `agent_key_norm`),
+          KEY `{$idxUser}` (`user_id`, `period_month`),
+          KEY `{$idxMo}` (`period_month`)
         ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci
     ");
+}
+
+function ensure_rekap_remarks_table(PDO $pdo): void
+{
+    ensure_rekap_table($pdo, 'rekap_remarks_monthly');
+    ensure_rekap_table($pdo, 'rekap_wa_ads_monthly');
 }
 
 function rekap_norm_name(string $s): string
 {
     $up = strtoupper(trim(preg_replace('/\s+/', ' ', $s) ?: ''));
-    $up = str_replace('NAFFA', 'NAFA', $up);
+    $up = str_replace(['NAFFA', 'YUSUF'], ['NAFA', 'YUSUP'], $up);
     return $up;
 }
 
@@ -195,11 +238,14 @@ function rekap_parse_sheet_csv(string $csvBody, array $userLookup): array
     return $parsed;
 }
 
-function rekap_upsert_rows(PDO $pdo, array $rows): int
+function rekap_upsert_rows(PDO $pdo, array $rows, string $tableName = 'rekap_remarks_monthly'): int
 {
+    if (!in_array($tableName, ['rekap_remarks_monthly', 'rekap_wa_ads_monthly'], true)) {
+        return 0;
+    }
     $now = now_wib();
     if (db_driver() === 'sqlite') {
-        $sql = 'INSERT INTO rekap_remarks_monthly
+        $sql = "INSERT INTO {$tableName}
                     (period_month, month_label, agent_name_raw, agent_key_norm, user_id, nbp, cover, uncoverage,
                      active, thinking, paid, not_interest, already_active, complaint, refund, cancel_cnt, kosong, total, pct_remarks, synced_at)
                 VALUES
@@ -210,9 +256,9 @@ function rekap_upsert_rows(PDO $pdo, array $rows): int
                     thinking = excluded.thinking, paid = excluded.paid, not_interest = excluded.not_interest,
                     already_active = excluded.already_active, complaint = excluded.complaint, refund = excluded.refund,
                     cancel_cnt = excluded.cancel_cnt, kosong = excluded.kosong, total = excluded.total,
-                    pct_remarks = excluded.pct_remarks, synced_at = excluded.synced_at';
+                    pct_remarks = excluded.pct_remarks, synced_at = excluded.synced_at";
     } else {
-        $sql = 'INSERT INTO rekap_remarks_monthly
+        $sql = "INSERT INTO {$tableName}
                     (period_month, month_label, agent_name_raw, agent_key_norm, user_id, nbp, cover, uncoverage,
                      active, thinking, paid, not_interest, already_active, complaint, refund, cancel_cnt, kosong, total, pct_remarks, synced_at)
                 VALUES
@@ -223,7 +269,7 @@ function rekap_upsert_rows(PDO $pdo, array $rows): int
                     thinking = VALUES(thinking), paid = VALUES(paid), not_interest = VALUES(not_interest),
                     already_active = VALUES(already_active), complaint = VALUES(complaint), refund = VALUES(refund),
                     cancel_cnt = VALUES(cancel_cnt), kosong = VALUES(kosong), total = VALUES(total),
-                    pct_remarks = VALUES(pct_remarks), synced_at = VALUES(synced_at)';
+                    pct_remarks = VALUES(pct_remarks), synced_at = VALUES(synced_at)";
     }
     $st = $pdo->prepare($sql);
     foreach ($rows as $r) {
@@ -248,45 +294,26 @@ if ($method === 'POST') {
     }
     $body = read_json_input();
     require_csrf_api($body);
+    $srcCfg = resolve_rekap_source((string)($body['source'] ?? 'qiscus'));
     $action = strtolower(trim((string)($body['action'] ?? 'sync')));
     if ($action !== 'sync' && $action !== 'import_csv') {
         json_response(false, null, 'Action tidak dikenali.', [], 422);
     }
 
     $csvBody = '';
+    $syncMode = 'import_csv';
     if ($action === 'import_csv') {
         $csvBody = (string)($body['csv_text'] ?? '');
         if (trim($csvBody) === '') {
             json_response(false, null, 'Konten CSV kosong.', [], 422);
         }
     } else {
-        if (!function_exists('curl_init')) {
-            json_response(false, null, 'Ekstensi PHP cURL tidak aktif di server.', [], 500);
+        $fetch = gsheet_fetch_csv_smart($srcCfg['url'], 35, 'AlphaWolfSquad-RekapRemarks/1.0');
+        if (empty($fetch['ok'])) {
+            json_response(false, null, (string)$fetch['message'], ['gsheet' => (string)($fetch['reason'] ?? 'failed')], (int)($fetch['code'] ?? 422));
         }
-        $exportUrl = 'https://docs.google.com/spreadsheets/d/' . REKAP_REMARKS_SHEET_ID . '/export?format=csv&gid=' . REKAP_REMARKS_GID;
-        $ch = curl_init($exportUrl);
-        curl_setopt_array($ch, [
-            CURLOPT_RETURNTRANSFER => true,
-            CURLOPT_FOLLOWLOCATION => true,
-            CURLOPT_MAXREDIRS      => 5,
-            CURLOPT_TIMEOUT        => 30,
-            CURLOPT_USERAGENT      => 'AlfaWolfSquad-RekapRemarks/1.0',
-        ]);
-        $rawResp = curl_exec($ch);
-        $httpCode = (int)curl_getinfo($ch, CURLINFO_HTTP_CODE);
-        $ctype = strtolower((string)curl_getinfo($ch, CURLINFO_CONTENT_TYPE));
-        $curlErr = curl_error($ch);
-        curl_close($ch);
-        if ($rawResp === false || $curlErr !== '') {
-            json_response(false, null, "Gagal menghubungi Google Sheets: {$curlErr}", [], 502);
-        }
-        if ($httpCode === 401 || $httpCode === 403 || str_contains($ctype, 'text/html')) {
-            json_response(false, null, "Google Sheet Rekap Remarks tidak dapat diakses publik (HTTP {$httpCode}). Pastikan izin Viewer aktif.", [], 422);
-        }
-        if ($httpCode < 200 || $httpCode >= 300) {
-            json_response(false, null, "Google Sheet mengembalikan HTTP {$httpCode}.", [], 502);
-        }
-        $csvBody = (string)$rawResp;
+        $csvBody = (string)$fetch['csv'];
+        $syncMode = (string)($fetch['mode'] ?? 'public_viewer');
     }
 
     // Bangun lookup users (mencakup semua staff aktif maupun arsip seperti naffa agar histori tetap tertaut)
@@ -307,12 +334,12 @@ if ($method === 'POST') {
 
     $parsed = rekap_parse_sheet_csv($csvBody, $userLookup);
     if (empty($parsed)) {
-        json_response(false, null, 'Tidak ada blok BULAN ... 2026 yang terbaca dari tab Rekap Remarks.', [], 422);
+        json_response(false, null, 'Tidak ada blok BULAN ... YYYY yang terbaca dari tab ' . $srcCfg['label'] . '.', [], 422);
     }
 
     $pdo->beginTransaction();
     try {
-        $savedCount = rekap_upsert_rows($pdo, $parsed);
+        $savedCount = rekap_upsert_rows($pdo, $parsed, $srcCfg['table']);
         $pdo->commit();
     } catch (Throwable $e) {
         $pdo->rollBack();
@@ -321,25 +348,29 @@ if ($method === 'POST') {
 
     $months = array_values(array_unique(array_column($parsed, 'period_month')));
     sort($months);
-    write_audit_log($pdo, !empty($u['user_id']) ? (int)$u['user_id'] : null, 'REKAP_REMARKS_SYNC', 'rekap_remarks_monthly', REKAP_REMARKS_GID, [
+    write_audit_log($pdo, !empty($u['user_id']) ? (int)$u['user_id'] : null, 'REKAP_REMARKS_SYNC', $srcCfg['table'], $srcCfg['gid'], [
+        'source'     => $srcCfg['key'],
+        'mode'       => $syncMode,
         'rows_saved' => $savedCount,
         'months'     => $months,
     ]);
-    json_response(true, ['rows_saved' => $savedCount, 'months' => $months], "Rekap Remarks 1 Bulan berhasil disinkronkan ({$savedCount} baris, " . count($months) . ' bulan).');
+    $modeLabel = $syncMode === 'private_bridge' ? ' [Private Bridge]' : '';
+    json_response(true, ['rows_saved' => $savedCount, 'months' => $months, 'source' => $srcCfg['key'], 'sync_mode' => $syncMode], "Rekap {$srcCfg['label']}{$modeLabel} berhasil disinkronkan ({$savedCount} baris, " . count($months) . ' bulan).');
 }
 
 if ($method !== 'GET') {
     json_response(false, null, 'Metode HTTP tidak didukung.', [], 405);
 }
 
+$srcCfg = resolve_rekap_source((string)($_GET['source'] ?? 'qiscus'));
 $periodMonth = trim((string)($_GET['period_month'] ?? 'all'));
 if ($periodMonth !== 'all' && !preg_match('/^\d{4}-\d{2}$/', $periodMonth)) {
     $periodMonth = 'all';
 }
 
-$monthsRows = $pdo->query('SELECT DISTINCT period_month FROM rekap_remarks_monthly ORDER BY period_month DESC')->fetchAll();
+$monthsRows = $pdo->query("SELECT DISTINCT period_month FROM {$srcCfg['table']} ORDER BY period_month DESC")->fetchAll();
 $availableMonths = array_column($monthsRows, 'period_month');
-$lastSync = $pdo->query('SELECT MAX(synced_at) FROM rekap_remarks_monthly')->fetchColumn() ?: null;
+$lastSync = $pdo->query("SELECT MAX(synced_at) FROM {$srcCfg['table']}")->fetchColumn() ?: null;
 
 $where = [];
 $bind = [];
@@ -360,9 +391,9 @@ if ($u['role'] !== 'admin') {
     $bind[':self_key2'] = $selfKey;
 }
 
-$sql = 'SELECT r.*, u.username AS linked_username, u.full_name AS linked_full_name
-        FROM rekap_remarks_monthly r
-        LEFT JOIN users u ON u.id = r.user_id'
+$sql = "SELECT r.*, u.username AS linked_username, u.full_name AS linked_full_name
+        FROM {$srcCfg['table']} r
+        LEFT JOIN users u ON u.id = r.user_id"
     . (!empty($where) ? ' WHERE ' . implode(' AND ', $where) : '')
     . ' ORDER BY r.period_month DESC, r.agent_name_raw ASC';
 $st = $pdo->prepare($sql);
@@ -379,12 +410,16 @@ foreach ($rows as $row) {
 }
 
 json_response(true, [
-    'source_url'       => REKAP_REMARKS_URL,
-    'gid'              => REKAP_REMARKS_GID,
-    'scope'            => $u['role'] === 'admin' ? 'all_staff' : 'self_only',
-    'period_month'     => $periodMonth,
-    'available_months' => $availableMonths,
-    'last_synced_wib'  => $lastSync,
-    'rows'             => $rows,
-    'totals'           => $totals,
+    'source'                 => $srcCfg['key'],
+    'source_label'           => $srcCfg['label'],
+    'source_title'           => $srcCfg['title'],
+    'source_url'             => $srcCfg['url'],
+    'gid'                    => $srcCfg['gid'],
+    'private_bridge_enabled' => gsheet_push_configured(),
+    'scope'                  => $u['role'] === 'admin' ? 'all_staff' : 'self_only',
+    'period_month'           => $periodMonth,
+    'available_months'       => $availableMonths,
+    'last_synced_wib'        => $lastSync,
+    'rows'                   => $rows,
+    'totals'                 => $totals,
 ]);

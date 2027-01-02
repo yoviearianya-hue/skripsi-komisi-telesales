@@ -1,14 +1,21 @@
 /**
- * ALFA WOLF SQUAD — Google Apps Script Two-Way Sync (System <-> Google Sheet)
- * Tempel file ini ke Google Sheet: Ekstensi -> Apps Script -> Code.gs
+ * ALPHA WOLF SQUAD — Google Apps Script Private Bridge & Two-Way Sync (System <-> Google Sheet)
+ * Memungkinkan Google Sheet tetap 100% DIBATASI / PRIVATE (tanpa "Siapa saja yang memiliki link"!),
+ * namun tetap bisa dibaca & ditulis secara aman oleh https://laporantelesalesoxygen.my.id.
  *
- * Script Properties wajib diisi (Project Settings -> Script Properties):
- *   ALFA_API_URL     = https://laporantelesalesoxygen.my.id/api/gsheet_webhook.php
- *   ALFA_SYNC_SECRET = <secret acak >= 24 karakter, HARUS sama dengan GSHEET_WEBHOOK_SECRET di secrets.php>
+ * Tempel file ini ke Google Sheet UTAMA (1-j9gP-S0OozbFO7LgRgcyb_GEuj670MKWvYgyX3XmIM):
+ *   Ekstensi -> Apps Script -> Code.gs
+ *
+ * Script Properties wajib diisi (Setelan Project / Project Settings -> Script Properties):
+ *   ALFA_API_URL           = https://laporantelesalesoxygen.my.id/api/gsheet_webhook.php
+ *   ALFA_SYNC_SECRET       = <secret acak minimal 24 karakter, SAMA dengan GSHEET_WEBHOOK_SECRET di secrets.php>
+ *   ALFA_ALLOWED_SHEET_IDS = (opsional) daftar ID spreadsheet tambahan dipisah koma
  *
  * Deploy sebagai Web App:
- *   Execute as     : Me
- *   Who has access : Anyone
+ *   Jalankan sebagai (Execute as) : Saya (Me)
+ *   Yang memiliki akses           : Siapa saja (Anyone)
+ *   (Google Sheet tetap Dibatasi/Private! Tanpa secret yang cocok, Web App menolak semua request.)
+ *
  * Lalu salin URL /exec ke GSHEET_WEBHOOK_URL di /home/laporant/alfa_wolf_private/config/secrets.php
  *
  * Catatan anti-loop:
@@ -18,11 +25,29 @@
 
 const IGNORED_TAB_PREFIXES = ['REKAP', 'AUDIT', 'LAPORAN', 'DASHBOARD'];
 
+// Daftar whitelist spreadsheet private yang boleh dibaca/tulis oleh aplikasi ALPHA WOLF SQUAD.
+const DEFAULT_ALLOWED_SHEET_IDS = [
+  '1-j9gP-S0OozbFO7LgRgcyb_GEuj670MKWvYgyX3XmIM', // Master Input Lead Qiscus + Rekap Remarks 1 Bulan
+  '102cJ8iQZDEkAkbmfW6nPG8IWpYtPOPpLCjVMspLQd-Y', // DATA_RAPIH_WA_ADS_KANTOR
+];
+
 function getSyncConfig_() {
   const props = PropertiesService.getScriptProperties();
+  const extraRaw = (props.getProperty('ALFA_ALLOWED_SHEET_IDS') || '').trim();
+  const extras = extraRaw
+    ? extraRaw.split(',').map((s) => s.trim()).filter((s) => /^[A-Za-z0-9_-]{20,}$/.test(s))
+    : [];
+  const activeId = SpreadsheetApp.getActiveSpreadsheet().getId();
+  const allowedSet = {};
+  allowedSet[activeId] = true;
+  DEFAULT_ALLOWED_SHEET_IDS.forEach((id) => { allowedSet[id] = true; });
+  extras.forEach((id) => { allowedSet[id] = true; });
+
   return {
     apiUrl: (props.getProperty('ALFA_API_URL') || '').trim(),
     secret: (props.getProperty('ALFA_SYNC_SECRET') || '').trim(),
+    activeId: activeId,
+    allowedIds: Object.keys(allowedSet),
   };
 }
 
@@ -40,6 +65,35 @@ function timingSafeEq_(a, b) {
 function jsonOut_(obj) {
   return ContentService.createTextOutput(JSON.stringify(obj))
     .setMimeType(ContentService.MimeType.JSON);
+}
+
+function openAllowedSpreadsheet_(requestedId, cfg) {
+  const targetId = String(requestedId || '').trim() || cfg.activeId;
+  if (cfg.allowedIds.indexOf(targetId) < 0) {
+    throw new Error('Spreadsheet ID tidak masuk whitelist ALPHA WOLF SQUAD.');
+  }
+  if (targetId === cfg.activeId) {
+    return SpreadsheetApp.getActiveSpreadsheet();
+  }
+  return SpreadsheetApp.openById(targetId);
+}
+
+function rowsToCsv_(values) {
+  const lines = [];
+  for (let i = 0; i < values.length; i++) {
+    const row = values[i];
+    const cells = [];
+    for (let j = 0; j < row.length; j++) {
+      const s = row[j] === null || row[j] === undefined ? '' : String(row[j]);
+      if (s.indexOf('"') >= 0 || s.indexOf(',') >= 0 || s.indexOf('\n') >= 0 || s.indexOf('\r') >= 0) {
+        cells.push('"' + s.replace(/"/g, '""') + '"');
+      } else {
+        cells.push(s);
+      }
+    }
+    lines.push(cells.join(','));
+  }
+  return lines.join('\r\n');
 }
 
 function normPhone_(raw) {
@@ -66,9 +120,10 @@ function normDateStr_(val) {
   return s;
 }
 
-function findSheetByGid_(gid) {
+function findSheetByGid_(ss, gid) {
   const target = String(gid || '').replace(/\D+/g, '');
-  const sheets = SpreadsheetApp.getActiveSpreadsheet().getSheets();
+  const sheets = ss.getSheets();
+  if (!target) return sheets.length > 0 ? sheets[0] : null;
   for (let i = 0; i < sheets.length; i++) {
     if (String(sheets[i].getSheetId()) === target) return sheets[i];
   }
@@ -103,7 +158,7 @@ function isIgnoredTab_(name) {
 }
 
 /**
- * Inbound dari System PHP -> Google Sheet
+ * Inbound dari System PHP -> Private Google Sheet Bridge (Read & Write)
  */
 function doPost(e) {
   try {
@@ -118,13 +173,36 @@ function doPost(e) {
 
     const action = String(body.action || '').toLowerCase();
     if (action === 'ping') {
-      return jsonOut_({ ok: true, message: 'Apps Script Web App aktif.' });
+      return jsonOut_({
+        ok: true,
+        data: { private_read: true, allowed_sheets: cfg.allowedIds.length },
+        message: 'Private Bridge ALPHA WOLF SQUAD aktif.',
+      });
     }
 
-    const sheet = findSheetByGid_(body.gid);
+    const ss = openAllowedSpreadsheet_(body.spreadsheet_id, cfg);
+    const sheet = findSheetByGid_(ss, body.gid);
     if (!sheet) {
-      return jsonOut_({ ok: false, message: 'Tab dengan gid=' + body.gid + ' tidak ditemukan.' });
+      return jsonOut_({ ok: false, message: 'Tab dengan gid=' + body.gid + ' tidak ditemukan pada spreadsheet tersebut.' });
     }
+
+    // Baca CSV langsung dari Google Sheet PRIVATE (Dibatasi) tanpa membuka akses publik!
+    if (action === 'read_csv') {
+      const displayVals = sheet.getDataRange().getDisplayValues();
+      const csv = rowsToCsv_(displayVals);
+      return jsonOut_({
+        ok: true,
+        data: {
+          csv: csv,
+          sheet_name: sheet.getName(),
+          spreadsheet_id: ss.getId(),
+          gid: String(sheet.getSheetId()),
+          rows: displayVals.length,
+        },
+        message: 'Tab ' + sheet.getName() + ' terbaca aman via Private Bridge.',
+      });
+    }
+
     const cols = getHeaderMap_(sheet);
     if (cols.tanggal < 0 || cols.hp < 0) {
       return jsonOut_({ ok: false, message: 'Kolom TANGGAL atau NO HP tidak ditemukan di tab ' + sheet.getName() });
@@ -308,17 +386,33 @@ function sendToServer_(action, gid, rows) {
 
 function onOpen() {
   SpreadsheetApp.getUi()
-    .createMenu('ALFA WOLF SYNC')
+    .createMenu('ALPHA WOLF SYNC')
     .addItem('1. Test Koneksi ke Server', 'menuPingServer')
     .addItem('2. Kirim Baris Aktif ke Server', 'menuPushActiveRow')
     .addItem('3. Kirim Seluruh Tab Ini ke Server', 'menuPushActiveSheet')
     .addItem('4. Perbaiki Typo Tahun (0206/1026/2027-07-27 -> 2026)', 'menuFixTypoYears')
+    .addItem('5. Cek Akses Sheet Private WA Ads', 'menuCheckExtraSheets')
     .addToUi();
 }
 
 function menuPingServer() {
   const res = sendToServer_('ping', '', []);
   SpreadsheetApp.getUi().alert(res.ok ? 'TERHUBUNG: ' + res.message : 'GAGAL: ' + res.message);
+}
+
+function menuCheckExtraSheets() {
+  const cfg = getSyncConfig_();
+  const report = [];
+  for (let i = 0; i < cfg.allowedIds.length; i++) {
+    const id = cfg.allowedIds[i];
+    try {
+      const ss = id === cfg.activeId ? SpreadsheetApp.getActiveSpreadsheet() : SpreadsheetApp.openById(id);
+      report.push('OK: ' + ss.getName() + ' (' + ss.getSheets().length + ' tab)');
+    } catch (err) {
+      report.push('GAGAL (' + id + '): ' + err);
+    }
+  }
+  SpreadsheetApp.getUi().alert(report.join('\n'));
 }
 
 function menuPushActiveRow() {

@@ -658,7 +658,7 @@ $wolfIconVer = @filemtime(__DIR__ . '/assets/alfa-wolf-icon.png') ?: time();
                     <button id="ls-use-default-btn" type="button" class="px-2.5 py-1 rounded-lg bg-white border border-sky-300 text-sky-800 text-[11px] font-bold hover:bg-sky-100">Pakai Link Default</button>
                 </div>
                 <input id="ls-url" type="url" placeholder="https://docs.google.com/spreadsheets/d/.../edit?gid=..." class="w-full h-[42px] px-3 rounded-xl border border-sky-300 text-xs font-mono bg-white">
-                <p class="text-[11px] text-sky-800">Pastikan akses di Google Sheet: <b>Bagikan &rarr; Akses Umum &rarr; Siapa saja yang memiliki link: Pelihat</b>. Setiap staff bisa memiliki tab <code>gid=...</code> berbeda.</p>
+                <p class="text-[11px] text-sky-800"><b>Aman Tanpa Buka Publik!</b> Google Sheet boleh tetap <b>Dibatasi (Private)</b> setelah Anda memasang <b>Private Bridge Apps Script</b> (lihat <code>GSHEET_TWO_WAY_SYNC_SETUP.md</code>) — hanya aplikasi ini yang bisa membaca &amp; menulis tab <code>gid=...</code> masing-masing staff.</p>
                 <div class="flex flex-wrap gap-2">
                     <button id="ls-save-url-btn" type="button" class="px-4 py-2 rounded-xl bg-white border border-sky-300 hover:bg-sky-100 text-sky-900 text-xs font-bold">Simpan Link ke Staff</button>
                     <button id="ls-sync-url-btn" type="button" class="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-extrabold">Tarik &amp; Sync dari GSheet</button>
