@@ -211,6 +211,13 @@ function rekap_parse_sheet_csv(string $csvBody, array $userLookup): array
         }
 
         $g = static fn(string $col) => isset($colIdx[$col], $row[$colIdx[$col]]) ? $row[$colIdx[$col]] : 0;
+        $totVal = rekap_parse_int($g('TOTAL'));
+        $kosVal = rekap_parse_int($g('(KOSONG)'));
+        $pctRaw = isset($colIdx['% REMARKS'], $row[$colIdx['% REMARKS']]) ? trim((string)$row[$colIdx['% REMARKS']]) : '';
+        if ($pctRaw === '') {
+            $pctNum = $totVal > 0 ? (($totVal - $kosVal) / $totVal) * 100.0 : 0.0;
+            $pctRaw = number_format($pctNum, 1, ',', '') . '%';
+        }
         $agentKeyNorm = rekap_norm_name($first);
         $parsed[] = [
             'period_month'   => $curMonth,
@@ -229,9 +236,9 @@ function rekap_parse_sheet_csv(string $csvBody, array $userLookup): array
             'complaint'      => rekap_parse_int($g('COMPLAINT')),
             'refund'         => rekap_parse_int($g('REFUND')),
             'cancel_cnt'     => rekap_parse_int($g('CANCEL')),
-            'kosong'         => rekap_parse_int($g('(KOSONG)')),
-            'total'          => rekap_parse_int($g('TOTAL')),
-            'pct_remarks'    => trim((string)($g('% REMARKS') ?: '0,0%')),
+            'kosong'         => $kosVal,
+            'total'          => $totVal,
+            'pct_remarks'    => $pctRaw,
         ];
     }
     fclose($fp);

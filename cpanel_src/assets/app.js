@@ -1332,7 +1332,7 @@
                                     <td class="px-2 py-2.5">${rk.totals.cancel_cnt || 0}</td>
                                     <td class="px-2 py-2.5">${rk.totals.kosong || 0}</td>
                                     <td class="px-2.5 py-2.5 text-sky-900 bg-sky-100">${rk.totals.total || 0}</td>
-                                    <td class="px-2.5 py-2.5">-</td>
+                                    <td class="px-2.5 py-2.5">${(rk.totals.total || 0) > 0 ? (((rk.totals.total - (rk.totals.kosong || 0)) / rk.totals.total) * 100).toFixed(1).replace('.', ',') + '%' : '0,0%'}</td>
                                 </tr>
                             ` : ''}
                         </tbody>
