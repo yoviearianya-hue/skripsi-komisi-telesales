@@ -16,14 +16,22 @@ require_once __DIR__ . '/lead_sync_helpers.php';
 
 function gsheet_webhook_config(): array
 {
-    $url = trim((string)app_cfg('GSHEET_WEBHOOK_URL', ''));
+    $url = rtrim(trim((string)app_cfg('GSHEET_WEBHOOK_URL', '')), '/');
     $secret = trim((string)app_cfg('GSHEET_WEBHOOK_SECRET', ''));
-    $validUrl = ($url !== '' && preg_match('#^https://script\.google\.com/macros/s/[A-Za-z0-9_-]+/exec$#', $url));
-    $validSecret = ($secret !== '' && strlen($secret) >= 16 && !str_starts_with($secret, 'GANTI_') && !str_starts_with($secret, 'ISI_'));
+    // Dukung format /macros/s/.../exec, /macros/u/0/s/.../exec, dan Google Workspace /a/macros/.../s/.../exec
+    $validUrl = ($url !== '' && (bool)preg_match('#^https://script\.google\.com/(?:a/macros/[A-Za-z0-9.-]+/|macros/(?:u/\d+/)?)s/[A-Za-z0-9_-]+/exec$#', $url));
+    $secretNotPlaceholder = ($secret !== '' && !str_starts_with($secret, 'GANTI_') && !str_starts_with($secret, 'ISI_') && !str_starts_with($secret, 'TEMPEL_'));
+    $validSecret = ($secretNotPlaceholder && strlen($secret) >= 16);
     return [
         'configured' => ($validUrl && $validSecret),
         'url'        => $url,
         'secret'     => $secret,
+        'diag'       => [
+            'url_present'      => ($url !== ''),
+            'url_valid_format' => $validUrl,
+            'secret_present'   => ($secret !== ''),
+            'secret_len_ok'    => $validSecret,
+        ],
     ];
 }
 

@@ -409,17 +409,22 @@ foreach ($rows as $row) {
     }
 }
 
-json_response(true, [
+$bridgeCfg = gsheet_webhook_config();
+$payload = [
     'source'                 => $srcCfg['key'],
     'source_label'           => $srcCfg['label'],
     'source_title'           => $srcCfg['title'],
     'source_url'             => $srcCfg['url'],
     'gid'                    => $srcCfg['gid'],
-    'private_bridge_enabled' => gsheet_push_configured(),
+    'private_bridge_enabled' => !empty($bridgeCfg['configured']),
     'scope'                  => $u['role'] === 'admin' ? 'all_staff' : 'self_only',
     'period_month'           => $periodMonth,
     'available_months'       => $availableMonths,
     'last_synced_wib'        => $lastSync,
     'rows'                   => $rows,
     'totals'                 => $totals,
-]);
+];
+if ($u['role'] === 'admin') {
+    $payload['bridge_diag'] = $bridgeCfg['diag'];
+}
+json_response(true, $payload);
